@@ -1,0 +1,11 @@
+{
+  "id": "shixu",
+  "name": "时序",
+  "version": "0.5.0",
+  "minAppVersion": "1.5.0",
+  "description": "事项管理：清单分栏、日程、四象限、规划视图，数据为 Markdown。",
+  "author": "Howell",
+  "isDesktopOnly": false
+}
+
+
