@@ -4597,3 +4597,48 @@
     font-size: 11px !important;
   }
 }
+
+
+/* ==========================================================================
+   v5.1 侧边栏「标签」总览入口 & 无静态内联样式工具类
+   ========================================================================== */
+.sx-hidden {
+  display: none !important;
+}
+.is-clickable {
+  cursor: pointer;
+}
+.sx-help-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin: 10px 0 6px;
+  color: var(--text-normal);
+}
+.sx-help-title:first-child {
+  margin-top: 0;
+}
+.sx-rail-tag-clear {
+  border: none;
+  background: transparent;
+  color: var(--sx-primary);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 4px;
+  box-shadow: none;
+}
+.sx-rail-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sx-rail-hash {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #9ca3af;
+  width: 16px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.sx-rail-tag-item.is-active .sx-rail-hash {
+  color: var(--sx-primary);
+}

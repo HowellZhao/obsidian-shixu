@@ -1,35 +1,40 @@
-# 时序（Obsidian 插件）v5.0.1 旗舰版
+# Shixu (时序)
 
-> 面向 Obsidian 的旗舰级个人任务与效率操作系统，全面超越「时光序」「滴答清单」等同类软件：纯 Markdown 存储、无损保留 YAML Frontmatter、原生支持 `#标签` 与 `[[双链]]`、10 大核心视图（含统计复盘仪表盘）、全场景拖拽与手动排序、批量管理、多步撤销、内置番茄专注与一键生成 Markdown 工作日报。
+A minimalist, pure-Markdown personal task management workspace featuring **My Day**, **Eisenhower Matrix (Quadrant)**, **Hourly Schedule**, **Single-Column Week**, **Green Monthly Completion Heatmap**, **Memos**, and **Analytics** — designed for both desktop and mobile.
 
-## 快速安装 / 升级
+## Features
 
-压缩包内已包含编译并全量测试通过的 `main.js`、`manifest.json`、`styles.css`，无需重新编译即可直接使用：
+- **Pure Markdown Storage**: Every list is a standard `.md` file in your vault (`- [ ] Task #tag 📅 YYYY-MM-DD ⏰ HH:MM 🔁 every week [重要::是]`). Your YAML frontmatter and file notes are preserved intact.
+- **Focused Multi-View Workflow**:
+  - **My Day**: Stacked upcoming days (`Today / 3 Days / 7 Days`) with daily progress tracking and one-click daily report export.
+  - **All & Lists**: Draggable custom lists with 16 icons and 12 theme colors, focused list or Kanban view, and full-history search.
+  - **Eisenhower Matrix**: 4-quadrant priority board with multi-dimensional filters (list, date presets, undated, custom date) and single-quadrant zoom.
+  - **Hourly Schedule**: `07:00–23:00` timeline with a live current-time indicator and drag-to-schedule on desktop.
+  - **My Month**: Compact 5-level green completion heatmap paired with a continuous scrolling day stream and monthly report export.
+  - **Tags & Subtasks**: Sidebar tag explorer, open subtasks prioritized first, and completed subtasks collapsed by default.
+- **Desktop & Mobile Optimized**: Clean left-right symmetrical single-row layout on desktop; single-row header, slide-out drawer, touch long-press menu, and fixed top heatmap calendar on mobile.
 
-1. 将 `main.js`、`manifest.json`、`styles.css` 覆盖复制到你的 Obsidian 库插件目录：`.obsidian/plugins/shixu/`
-2. 在 Obsidian 中关闭再重新启用「时序」插件（或按 `Ctrl/Cmd + R` 重载窗口）即可生效。
-3. 原有 `时序/事项/*.md` 与 `时序/备忘录/` 数据 100% 向下兼容，YAML Frontmatter 完整保留。
+## Installation
 
-## 10 大核心视图
+### From Community Plugins (Recommended)
+1. Open **Settings → Community plugins** and disable Restricted Mode if needed.
+2. Select **Browse**, search for **Shixu**, and click **Install**.
+3. Enable **Shixu** in your installed plugins list.
 
-| 视图 | 说明 |
-| --- | --- |
-| **全部** | 汇总列 + 全部分栏；顶部支持快捷筛选 + 动态热门 `#标签` 胶囊；支持已完成分组折叠、列内/跨列拖拽与列标题重排 |
-| **四象限** | 2×2 艾森豪威尔矩阵，支持任务跨象限直接拖拽切换重要/紧急优先级 |
-| **日程** | 独立时间线视图（已过期 / 今天 / 明天 / 未来 7 天 / 更晚 / 无日期），过期项支持「全部顺延到今天」一键整理 |
-| **清单** | 纯清单分栏（不含汇总列），支持一键切换「仅看无日期事项」 |
-| **重复** | 按每天 / 每个工作日 / 每周 / 每月 / 每年 / 自定义分组，完整保留原属清单颜色与操作 |
-| **备忘录** | 三栏架构，支持空分类显示、标题搜索、字数统计、**编辑 / Markdown 预览切换**与切换前强制落盘 |
-| **我的一天** | 今日专注驾驶舱：公历 + 完整农历/节气/节日 + 完成进度条 + 一键复制今日 Markdown 日报 |
-| **我的一周** | 周一至周日 7 天看板，每日待办角标 + 农历 + 跨天拖拽改期 |
-| **我的一月** | 满高 6×7 月历，北京时间锚定农历/24 节气/节日（全球任意时区准确无偏移），清单色条带 + 跨日拖拽改期 |
-| **统计复盘** | KPI 四联卡（今日完成、连续打卡 Streak、待办/顺延、今日专注）+ 近 14 天趋势柱状图 + 四象限精力分布 + 各清单进度条 + 一键复制 Markdown 日报 |
+### Manual Installation
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest GitHub Release.
+2. Copy them into `<your-vault>/.obsidian/plugins/shixu/`.
+3. Reload the app and enable **Shixu** under **Settings → Community plugins**.
 
-## 高阶交互与效率特性
+## Usage
 
-- **原生 Obsidian 深度融合**：任务原生支持 `#标签`（点击胶囊一键筛选、详情面板可视化增删）与 `[[双链]]`（点击直接跳转对应 Obsidian 笔记）。
-- **超级中文自然语言解析 + 实时预览**：支持无空格连写（如 `明天下午3点评审会 #调试 !!`、`下周三交材料`、`12月15日体检`、`每天早上8点吃药`、`月底`、`工作日`），实时展示解析胶囊，中文输入法组合态回车绝不误提交。
-- **三模式排序 + 全场景拖拽**：支持 `重要优先 ↔ 时间优先 ↔ 手动排序`，拖拽任务到另一任务上方即自动切换手动排序并插入精确位置（带蓝色插入指示线）。
-- **无闪烁批量管理**：顶部点击「批量」勾选多条事项，底部悬浮栏一键「批量完成 / 改期今天 / 改期明天 / 移动清单 / 批量删除」，全部支持一步撤销。
-- **双击行内改名 & 悬停微操作**：双击任意任务标题直接原地改名；悬停显示「改期今天」「番茄专注」轻操作按钮。
-- **全键盘流**：`↑/↓` 切换任务、`Space` 勾选完成、`N` 快速新建、`/` 聚焦搜索、`Esc` 关闭详情/退出批量、`Ctrl/Cmd + Z` 多步撤销。
+1. Click the **Shixu** calendar-check icon in the left ribbon (or run **Open task board** from the command palette).
+2. Click the **`+`** button in the top-right header (or press `N` on desktop) to create a task with quick date pills, priority, list, repeat rule, `#tags`, and notes.
+3. Click any task to edit full details, change its list, or manage subtasks in the right-side drawer; click any `#tag` in the sidebar to filter tasks across all lists.
+4. Configure your default landing view (e.g., **My Day**), folders, sort mode, and auto-postpone behavior in **Settings → Shixu**.
+
+---
+
+## 中文简介
+
+**时序（Shixu）** 是一款纯 Markdown 存储的极简个人任务管理插件，支持 PC 与移动端双端协同，提供「我的一天」「全部/看板」「四象限多维筛选」「小时级日程时间轴」「我的一周」「绿色热力月历」「标签筛选」「备忘录」与「统计复盘」等完整视图。
