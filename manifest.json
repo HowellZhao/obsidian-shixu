@@ -1,9 +1,9 @@
 {
   "id": "shixu",
-  "name": "时序",
+  "name": "Shixu",
   "version": "5.0.1",
   "minAppVersion": "1.4.0",
-  "description": "把每日任务、清单与复盘都放回 Obsidian：四象限、日程时间线、农历月历、备忘录、番茄专注与拖拽排序，数据存为纯 Markdown。",
+  "description": "A local-first task manager built on plain Markdown: My Day, Eisenhower matrix, timeline schedule, lunar calendar, memos, Pomodoro focus, and drag-and-drop sorting. No account, no network.",
   "author": "Howell",
   "isDesktopOnly": false
 }
