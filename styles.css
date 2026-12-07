@@ -4642,3 +4642,233 @@
 .sx-rail-tag-item.is-active .sx-rail-hash {
   color: var(--sx-primary);
 }
+
+
+/* ==========================================================================
+   v5.2 手机端详情页、新建弹窗、抽屉安全区与统一控件比例精修（严密隔离 <= 760px，PC 端 100% 零改动）
+   ========================================================================== */
+@media (max-width: 760px) {
+  /* 1. 彻底解决抽屉/详情页顶部与手机状态栏重叠：改为相对于 .sx-root 定位（自动停在 Obsidian 顶栏正下方！） */
+  .sx-root {
+    overflow: hidden;
+  }
+  .sx-mobile-backdrop {
+    position: absolute !important;
+    inset: 0 !important;
+  }
+  .sx-rail {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    padding: 14px 12px 96px !important;
+  }
+  .sx-detail {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    border-radius: 0 !important;
+    padding: 14px 16px 100px !important;
+    gap: 14px !important;
+    z-index: 480 !important;
+  }
+
+  /* 2. 详情页顶部栏：放大「‹ 返回」大触控按钮，清清楚楚一按就回，绝不顶状态栏 */
+  .sx-detail .sx-detail-head {
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    gap: 10px;
+  }
+  .theme-dark .sx-detail .sx-detail-head {
+    border-bottom-color: rgba(255, 255, 255, 0.07);
+  }
+  .sx-detail button.sx-mobile-back-btn,
+  .sx-detail button.sx-mobile-back-btn:not(.clickable-icon) {
+    height: 36px !important;
+    padding: 0 14px !important;
+    border-radius: 10px !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    background-color: #f2f3f6 !important;
+    color: #111827 !important;
+  }
+  .theme-dark .sx-detail button.sx-mobile-back-btn {
+    background-color: #272a33 !important;
+    color: #f8fafc !important;
+  }
+  .sx-detail .sx-detail-listpill {
+    font-size: 13.5px;
+    color: #6b7280;
+  }
+  /* 手机端已有显眼「‹ 返回」，隐藏右上角多余小 × 按钮减少拥挤 */
+  .sx-detail .sx-detail-head > .sx-icon-btn {
+    display: none !important;
+  }
+
+  /* 3. 统一手机端全部表单字阶与高度（告别“不重复”、清单、日期、胶囊字体大小参差不齐！） */
+  .sx-root input[type="text"],
+  .sx-root input[type="date"],
+  .sx-root input[type="time"],
+  .sx-root textarea,
+  .sx-root select,
+  .modal:has(.sx-modal) input,
+  .modal:has(.sx-modal) textarea,
+  .modal:has(.sx-modal) select {
+    font-size: 14px !important;
+    font-weight: 400 !important;
+  }
+
+  /* 标题输入框保持 16px 清爽突出 */
+  .sx-detail .sx-detail-title,
+  .modal:has(.sx-modal) .sx-add-title-inp {
+    font-size: 16px !important;
+    font-weight: 500 !important;
+    line-height: 1.45 !important;
+    padding: 6px 2px 10px !important;
+  }
+
+  /* 日期/时间、重复/清单 严格 2 列等宽网格（40px 统一高度、10px 圆角，像素级整齐！） */
+  .sx-detail .sx-detail-row:not(.sx-detail-quick) {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .sx-detail .sx-detail-row input[type="date"],
+  .sx-detail .sx-detail-row input[type="time"],
+  .sx-detail .sx-detail-row select {
+    width: 100% !important;
+    height: 40px !important;
+    padding: 0 11px !important;
+    font-size: 14px !important;
+    border-radius: 10px !important;
+  }
+
+  /* 快捷日期胶囊与重要/紧急胶囊：统一 13px 字号、34px 舒适高度 */
+  .sx-detail .sx-detail-quick {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .sx-detail .sx-detail-quick button.sx-btn-xs {
+    height: 32px !important;
+    padding: 0 12px !important;
+    font-size: 13px !important;
+    border-radius: 999px !important;
+  }
+  .sx-detail .sx-flag {
+    height: 36px !important;
+    justify-content: center !important;
+    font-size: 13.5px !important;
+    border-radius: 10px !important;
+  }
+  .sx-detail .sx-detail-label {
+    font-size: 12px !important;
+    color: #8e95a2 !important;
+    margin-top: 2px;
+  }
+  .sx-detail .sx-detail-note {
+    min-height: 76px !important;
+    padding: 10px 12px !important;
+    line-height: 1.55 !important;
+  }
+  .sx-detail .sx-subtask {
+    min-height: 38px;
+    padding: 4px 2px;
+  }
+  .sx-detail .sx-subtask input[type="text"] {
+    font-size: 14px !important;
+  }
+  .sx-detail .sx-sub-add-box {
+    height: 40px;
+    padding: 0 12px;
+  }
+
+  /* 详情页底部操作区：整齐网格大按钮（40px 高，单手好点不挤压） */
+  .sx-detail .sx-detail-btns {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    margin-top: 6px !important;
+  }
+  .sx-detail .sx-detail-btns button {
+    width: 100% !important;
+    height: 40px !important;
+    font-size: 14px !important;
+    border-radius: 11px !important;
+  }
+
+  /* 4. 新建事项弹窗（AddTaskModal）手机端 2 列严格等宽对齐 + 统一字阶 */
+  .modal-container:has(.sx-modal) {
+    align-items: flex-start !important;
+    padding: 58px 12px 24px !important;
+  }
+  .modal:has(.sx-modal) {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 80px) !important;
+    padding: 18px 16px 18px !important;
+    border-radius: 18px !important;
+  }
+  .modal:has(.sx-modal) .modal-title {
+    font-size: 16.5px !important;
+    font-weight: 500 !important;
+    margin-bottom: 12px !important;
+  }
+  .sx-addmodal {
+    gap: 14px !important;
+  }
+  .sx-add-sec-lbl {
+    font-size: 12px !important;
+    color: #8e95a2 !important;
+  }
+  .sx-add-pills {
+    gap: 8px !important;
+  }
+  .modal .sx-addmodal button.sx-add-pill,
+  .sx-modal button.sx-add-pill {
+    height: 32px !important;
+    padding: 0 12px !important;
+    font-size: 13px !important;
+  }
+  .sx-add-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .sx-add-field {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 40px !important;
+    padding: 0 11px !important;
+    font-size: 14px !important;
+  }
+  .sx-add-tag-inp {
+    grid-column: 1 / -1 !important;
+  }
+  .sx-modal-btns {
+    display: grid !important;
+    grid-template-columns: 1fr 1.4fr !important;
+    gap: 10px !important;
+    margin-top: 6px !important;
+  }
+  .modal .sx-modal button.sx-btn,
+  .modal .sx-modal button.sx-btn-primary,
+  .modal .sx-modal button.sx-btn-danger-solid {
+    width: 100% !important;
+    height: 40px !important;
+    font-size: 14px !important;
+    border-radius: 11px !important;
+  }
+
+  /* 5. 清单外观弹窗：大触控格 4x4 图标 */
+  .sx-appear-icons {
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 10px !important;
+    justify-items: center;
+  }
+  .modal .sx-appear-icons button.sx-appear-icon-btn {
+    width: 44px !important;
+    height: 44px !important;
+  }
+}

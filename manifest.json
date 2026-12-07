@@ -1,7 +1,7 @@
 {
   "id": "shixu",
   "name": "Shixu",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "minAppVersion": "1.7.2",
   "description": "Minimalist Markdown task manager with My Day, Eisenhower matrix, hourly schedule, green monthly heatmap, and memos.",
   "author": "Howell",
