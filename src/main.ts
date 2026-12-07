@@ -1,4 +1,5 @@
-import { Plugin, PluginSettingTab, Setting, TAbstractFile, WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, PluginSettingTab, Setting, TAbstractFile, WorkspaceLeaf } from "obsidian";
+import { buildDailyMarkdownReport } from "./stats";
 import { AddTaskModal } from "./modals";
 import { DEFAULT_SETTINGS, ShixuSettings, SortMode, TaskStore } from "./store";
 import { Section, ShixuView, VIEW_TYPE_SHIXU } from "./view";
@@ -9,7 +10,13 @@ export default class ShixuPlugin extends Plugin {
   private reloadTimer: number | null = null;
 
   async onload() {
-    const loaded = (await this.loadData()) || {};
+    let loaded: any = {};
+    try {
+      const raw = await this.loadData();
+      if (raw && typeof raw === "object") loaded = raw;
+    } catch (e) {
+      console.error("[时序] data.json 解析异常，已自动回退默认配置:", e);
+    }
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
     this.settings.hideDoneByView = Object.assign({}, DEFAULT_SETTINGS.hideDoneByView, loaded.hideDoneByView || {});
     this.settings.listColors = Object.assign({}, loaded.listColors || {});
@@ -23,7 +30,11 @@ export default class ShixuPlugin extends Plugin {
     this.addRibbonIcon("calendar-check", "打开时序", () => this.activate());
     this.addCommand({ id: "open", name: "打开时序", callback: () => this.activate() });
     this.addCommand({ id: "open-day", name: "打开我的一天", callback: () => this.activate("day") });
+    this.addCommand({ id: "open-list", name: "打开全部事项", callback: () => this.activate("list") });
     this.addCommand({ id: "open-quadrant", name: "打开四象限", callback: () => this.activate("quadrant") });
+    this.addCommand({ id: "open-week", name: "打开我的一周", callback: () => this.activate("week") });
+    this.addCommand({ id: "open-month", name: "打开我的一月", callback: () => this.activate("month") });
+    this.addCommand({ id: "open-schedule", name: "打开日程时间轴", callback: () => this.activate("schedule") });
     this.addCommand({ id: "open-stats", name: "打开统计复盘", callback: () => this.activate("stats") });
     this.addCommand({
       id: "quick-add",
@@ -31,6 +42,19 @@ export default class ShixuPlugin extends Plugin {
       callback: async () => {
         if (!this.store.lists.length) await this.store.load();
         new AddTaskModal(this.app, this.store, {}).open();
+      },
+    });
+    this.addCommand({
+      id: "copy-daily-report",
+      name: "复制今日日报",
+      callback: async () => {
+        if (!this.store.lists.length) await this.store.load();
+        try {
+          await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store));
+          new Notice("今日日报已复制到剪贴板");
+        } catch {
+          new Notice("已生成日报");
+        }
       },
     });
 

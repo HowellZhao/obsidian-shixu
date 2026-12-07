@@ -144,6 +144,8 @@ export class ShixuView extends ItemView {
   private lastRenderedDay: string = today();
   private dayTickTimer: number | null = null;
   private pendingDetailFlush: (() => Promise<void>) | null = null;
+  private mobileNavOpen = false;
+  private mobileSearchOpen = false;
   private expandedQuad: string | null = null;
   private quadListFilter: string = ""; // "" = 全部清单
   private quadDateFilter: "all" | "today" | "week" | "month" | "overdue" | "dated" | "undated" | "custom" = "all";
@@ -349,6 +351,34 @@ export class ShixuView extends ItemView {
     }
   }
 
+  private isCoarsePointer(): boolean {
+    return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  }
+
+  /** 为移动端抽屉绑定轻滑关闭手势（严格判断水平位移大于垂直位移，绝不干扰正常上下滚动） */
+  private bindDrawerSwipeClose(el: HTMLElement, dir: "left" | "right", onClose: () => void) {
+    let sx = 0;
+    let sy = 0;
+    let tracking = false;
+    el.addEventListener("touchstart", (ev) => {
+      if (ev.touches.length !== 1) return;
+      sx = ev.touches[0].clientX;
+      sy = ev.touches[0].clientY;
+      tracking = true;
+    }, { passive: true });
+    el.addEventListener("touchend", (ev) => {
+      if (!tracking || !ev.changedTouches.length) return;
+      tracking = false;
+      const dx = ev.changedTouches[0].clientX - sx;
+      const dy = ev.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        if ((dir === "left" && dx < -65) || (dir === "right" && dx > 65)) {
+          onClose();
+        }
+      }
+    }, { passive: true });
+  }
+
   private async doUndo() {
     const label = await this.store.undo();
     if (label) new Notice(`已撤销：${label}`);
@@ -432,7 +462,21 @@ export class ShixuView extends ItemView {
     const root = this.contentEl;
     root.empty();
     root.classList.add("sx-root");
-    this.buildRail(root.createDiv("sx-rail"));
+    if (this.mobileNavOpen) {
+      const mBack = root.createDiv("sx-mobile-backdrop");
+      mBack.addEventListener("click", () => {
+        this.mobileNavOpen = false;
+        this.render();
+      });
+    }
+    const railEl = root.createDiv("sx-rail" + (this.mobileNavOpen ? " is-mobile-open" : ""));
+    if (this.mobileNavOpen) {
+      this.bindDrawerSwipeClose(railEl, "left", () => {
+        this.mobileNavOpen = false;
+        this.render();
+      });
+    }
+    this.buildRail(railEl);
 
     const main = root.createDiv("sx-main");
     this.buildHeader(main.createDiv("sx-header"));
@@ -460,7 +504,14 @@ export class ShixuView extends ItemView {
             this.render();
           });
         });
-        this.buildDetail(body.createDiv("sx-detail"), hit.list, hit.task);
+        const detailEl = body.createDiv("sx-detail");
+        this.bindDrawerSwipeClose(detailEl, "right", () => {
+          void this.flushPendingEdits().then(() => {
+            this.selectedId = null;
+            this.render();
+          });
+        });
+        this.buildDetail(detailEl, hit.list, hit.task);
       } else {
         this.selectedId = null;
       }
@@ -472,11 +523,15 @@ export class ShixuView extends ItemView {
 
     this.restoreScroll(scrollSnap);
 
-    // 月历选中日平滑居中滚动定位
+    // 月历选中日仅在明细流容器内部滚动定位，绝不把上方热力月历顶出屏幕！
     if (this.section === "month" && this.needScrollMonthToSelected) {
       this.needScrollMonthToSelected = false;
-      const targetDay = board.querySelector(`.sx-month-day-card[data-date="${this.monthSelectedDate}"]`);
-      if (targetDay) targetDay.scrollIntoView({ block: "center", behavior: "smooth" });
+      const stream = board.querySelector(".sx-month-stream") as HTMLElement | null;
+      const targetDay = stream?.querySelector(`.sx-month-day-card[data-date="${this.monthSelectedDate}"]`) as HTMLElement | null;
+      if (stream && targetDay) {
+        const top = targetDay.offsetTop - Math.max(0, (stream.clientHeight - targetDay.offsetHeight) / 2);
+        stream.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      }
     }
     if (this.section === "week" && this.needScrollWeekToToday) {
       this.needScrollWeekToToday = false;
@@ -583,6 +638,7 @@ export class ShixuView extends ItemView {
           await this.pendingMemoFlush();
           this.pendingMemoFlush = null;
         }
+        this.mobileNavOpen = false;
         this.section = s.key;
         if (s.key === "month") this.needScrollMonthToSelected = true;
         if (s.key === "week") this.needScrollWeekToToday = true;
@@ -660,6 +716,7 @@ export class ShixuView extends ItemView {
           await this.pendingMemoFlush();
           this.pendingMemoFlush = null;
         }
+        this.mobileNavOpen = false;
         this.activeListName = l.name;
         this.section = "single-list";
         this.render();
@@ -771,8 +828,98 @@ export class ShixuView extends ItemView {
 
   // ---------- 顶部栏 ----------
 
+  /** 移动端「···」收纳菜单：把低频次级操作优雅收进原生菜单，让手机端顶部永远只有清爽的 1 行！ */
+  private openMobileMoreMenu(ev: MouseEvent) {
+    const menu = new Menu();
+
+    if (this.section === "day") {
+      menu.addItem((m) => m.setTitle("前一天").setIcon("chevron-left").onClick(() => { this.planOffset -= 1; this.render(); }));
+      menu.addItem((m) => m.setTitle("回到今天").setIcon("sun").onClick(() => { this.planOffset = 0; this.render(); }));
+      menu.addItem((m) => m.setTitle("后一天").setIcon("chevron-right").onClick(() => { this.planOffset += 1; this.render(); }));
+      menu.addSeparator();
+      for (const sp of [1, 3, 7] as const) {
+        const lbl = sp === 1 ? "仅今天" : `近${sp}天`;
+        menu.addItem((m) =>
+          m.setTitle((this.daySpan() === sp ? "✓ " : "") + lbl).onClick(async () => {
+            this.store.getSettings().daySpan = sp;
+            await this.saveSettings();
+            this.render();
+          })
+        );
+      }
+      menu.addSeparator();
+      menu.addItem((m) => m.setTitle("复制今日日报").setIcon("copy").onClick(async () => {
+        try { await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store)); new Notice("今日日报已复制"); } catch {}
+      }));
+    } else if (this.section === "week") {
+      menu.addItem((m) => m.setTitle("上一周").setIcon("chevron-left").onClick(() => { this.planOffset -= 7; this.render(); }));
+      menu.addItem((m) => m.setTitle("回到本周").setIcon("calendar-days").onClick(() => { this.planOffset = 0; this.render(); }));
+      menu.addItem((m) => m.setTitle("下一周").setIcon("chevron-right").onClick(() => { this.planOffset += 7; this.render(); }));
+    } else if (this.section === "month") {
+      const y = this.monthCursor.getFullYear();
+      const mIdx = this.monthCursor.getMonth();
+      menu.addItem((m) => m.setTitle("上一个月").setIcon("chevron-left").onClick(() => {
+        this.monthCursor = new Date(y, mIdx - 1, 1); this.monthSelectedDate = fmtDate(this.monthCursor); this.needScrollMonthToSelected = true; this.render();
+      }));
+      menu.addItem((m) => m.setTitle("回到本月").setIcon("calendar").onClick(() => {
+        const d = new Date(); this.monthCursor = new Date(d.getFullYear(), d.getMonth(), 1); this.monthSelectedDate = today(); this.needScrollMonthToSelected = true; this.render();
+      }));
+      menu.addItem((m) => m.setTitle("下一个月").setIcon("chevron-right").onClick(() => {
+        this.monthCursor = new Date(y, mIdx + 1, 1); this.monthSelectedDate = fmtDate(this.monthCursor); this.needScrollMonthToSelected = true; this.render();
+      }));
+      menu.addSeparator();
+      menu.addItem((m) => m.setTitle(this.monthOnlyDone ? "✓ 仅看已完成" : "仅看已完成").onClick(() => {
+        this.monthOnlyDone = !this.monthOnlyDone; this.render();
+      }));
+      menu.addItem((m) => m.setTitle("复制本月月报").setIcon("copy").onClick(async () => {
+        try { await navigator.clipboard.writeText(buildMonthlyMarkdownReport(this.store, y, mIdx)); new Notice("本月月报已复制"); } catch {}
+      }));
+    } else if (this.section === "schedule") {
+      menu.addItem((m) => m.setTitle("前一天").setIcon("chevron-left").onClick(() => { this.scheduleOffset -= 1; this.render(); }));
+      menu.addItem((m) => m.setTitle("回到今天").setIcon("clock").onClick(() => { this.scheduleOffset = 0; this.render(); }));
+      menu.addItem((m) => m.setTitle("后一天").setIcon("chevron-right").onClick(() => { this.scheduleOffset += 1; this.render(); }));
+    }
+
+    if (this.section !== "month" && this.section !== "memo" && this.section !== "stats") {
+      menu.addSeparator();
+      menu.addItem((m) => m.setTitle(this.hideDone() ? "显示已完成" : "隐藏已完成").setIcon("eye").onClick(async () => {
+        const st = this.store.getSettings();
+        st.hideDoneByView = st.hideDoneByView || { tasks: true, plan: true, month: false };
+        st.hideDoneByView[this.hideKey()] = !this.hideDone();
+        await this.saveSettings();
+        this.render();
+      }));
+      if (this.section !== "schedule") {
+        menu.addItem((m) => m.setTitle(`切换排序（当前：${this.sortLabel()}）`).setIcon("arrow-up-down").onClick(async () => {
+          const st = this.store.getSettings();
+          const cur = this.sortMode();
+          st.sortMode = cur === "smart" ? "time" : cur === "time" ? "manual" : "smart";
+          await this.saveSettings();
+          this.render();
+        }));
+        menu.addItem((m) => m.setTitle(this.batchMode ? "退出批量模式" : "批量管理").setIcon("check-square").onClick(() => {
+          this.batchMode = !this.batchMode;
+          this.batchIds.clear();
+          this.render();
+        }));
+      }
+    }
+
+    if (this.store.canUndo) {
+      menu.addSeparator();
+      menu.addItem((m) => m.setTitle(`撤销：${this.store.lastUndoLabel}`).setIcon("undo-2").onClick(() => void this.doUndo()));
+    }
+    menu.showAtMouseEvent(ev);
+  }
+
   private buildHeader(el: HTMLElement) {
     const titleWrap = el.createDiv("sx-title-wrap");
+    const menuBtn = titleWrap.createEl("button", { cls: "sx-mobile-menu-btn", title: "菜单" });
+    setIcon(menuBtn, "menu");
+    menuBtn.addEventListener("click", () => {
+      this.mobileNavOpen = !this.mobileNavOpen;
+      this.render();
+    });
     if (this.section === "single-list" && this.activeListName) {
       const l = this.store.list(this.activeListName);
       if (l) {
@@ -925,6 +1072,20 @@ export class ShixuView extends ItemView {
     const right = el.createDiv("sx-header-right");
 
     if (isTaskView) {
+      const mSearchBtn = right.createEl("button", {
+        cls: "sx-mobile-search-btn" + (this.mobileSearchOpen || this.query ? " is-on" : ""),
+        title: "搜索",
+      });
+      setIcon(mSearchBtn, "search");
+      mSearchBtn.addEventListener("click", () => {
+        this.mobileSearchOpen = !this.mobileSearchOpen;
+        this.render();
+        if (this.mobileSearchOpen) {
+          const inp = this.contentEl.querySelector(".sx-search") as HTMLInputElement | null;
+          inp?.focus();
+        }
+      });
+
       this.buildSearchBox(right, this.query, (val) => {
         this.query = val;
         const board = this.contentEl.querySelector(".sx-board") as HTMLElement | null;
@@ -954,6 +1115,10 @@ export class ShixuView extends ItemView {
         hide.createSpan().setText("隐藏已完成");
       }
 
+      const mMoreBtn = right.createEl("button", { cls: "sx-mobile-more-btn", title: "更多选项" });
+      setIcon(mMoreBtn, "ellipsis");
+      mMoreBtn.addEventListener("click", (ev) => this.openMobileMoreMenu(ev as MouseEvent));
+
       const hdrAdd = right.createEl("button", { cls: "sx-header-add", title: "新建事项 (N)" });
       setIcon(hdrAdd, "plus");
       hdrAdd.addEventListener("click", () => this.openContextAddModal());
@@ -967,7 +1132,7 @@ export class ShixuView extends ItemView {
   }
 
   private buildSearchBox(parent: HTMLElement, initial: string, onChange: (v: string) => void) {
-    const wrap = parent.createDiv("sx-search-wrap");
+    const wrap = parent.createDiv("sx-search-wrap" + (this.mobileSearchOpen || initial ? " is-mobile-open" : ""));
     setIcon(wrap.createSpan("sx-search-ic"), "search");
     const input = wrap.createEl("input", { cls: "sx-search", type: "text", placeholder: "" });
     input.value = initial;
@@ -1575,8 +1740,19 @@ export class ShixuView extends ItemView {
     // 左侧：紧凑绿色热力月历面板（不显示农历与节气）
     const left = split.createDiv("sx-hm-panel");
     const summary = left.createDiv("sx-hm-summary");
-    summary.createDiv("sx-hm-stat").setText(`本月完成 ${monthDoneTotal} 项`);
-    summary.createDiv("sx-hm-stat-sub").setText(`活跃 ${activeDays} 天`);
+    const sumLeft = summary.createDiv("sx-hm-sum-left");
+    sumLeft.createDiv("sx-hm-stat").setText(`本月完成 ${monthDoneTotal} 项`);
+    sumLeft.createDiv("sx-hm-stat-sub").setText(`活跃 ${activeDays} 天`);
+    const mNav = summary.createDiv("sx-hm-mobile-nav");
+    mNav.createEl("button", { cls: "sx-hm-mnav-btn", text: "‹" }).addEventListener("click", () => {
+      this.monthCursor = new Date(y, m - 1, 1); this.monthSelectedDate = fmtDate(this.monthCursor); this.needScrollMonthToSelected = true; this.render();
+    });
+    mNav.createEl("button", { cls: "sx-hm-mnav-btn", text: "本月" }).addEventListener("click", () => {
+      const d = new Date(); this.monthCursor = new Date(d.getFullYear(), d.getMonth(), 1); this.monthSelectedDate = today(); this.needScrollMonthToSelected = true; this.render();
+    });
+    mNav.createEl("button", { cls: "sx-hm-mnav-btn", text: "›" }).addEventListener("click", () => {
+      this.monthCursor = new Date(y, m + 1, 1); this.monthSelectedDate = fmtDate(this.monthCursor); this.needScrollMonthToSelected = true; this.render();
+    });
 
     const calGrid = left.createDiv("sx-hm-grid");
     for (const w of ["一", "二", "三", "四", "五", "六", "日"]) {
@@ -2218,6 +2394,7 @@ export class ShixuView extends ItemView {
   }
 
   private bindTaskDrag(row: HTMLElement, taskId: string, inlineListName?: string) {
+    if (this.isCoarsePointer()) return;
     row.draggable = true;
     row.addEventListener("dragstart", (ev) => {
       ev.stopPropagation();
@@ -2566,6 +2743,42 @@ export class ShixuView extends ItemView {
       this.taskMenu(ev as MouseEvent, t, list);
     });
 
+    // 移动端长按（500ms）弹出快捷菜单（替代鼠标右键，手指移动超过 10px 自动取消绝不干扰上下滑动）
+    let lpTimer: number | null = null;
+    let lpX = 0;
+    let lpY = 0;
+    let lpFired = false;
+    line.addEventListener("touchstart", (ev) => {
+      if (ev.touches.length !== 1) return;
+      lpFired = false;
+      lpX = ev.touches[0].clientX;
+      lpY = ev.touches[0].clientY;
+      lpTimer = window.setTimeout(() => {
+        lpTimer = null;
+        lpFired = true;
+        try { (navigator as any).vibrate?.(15); } catch {}
+        this.taskMenu({ clientX: lpX, clientY: lpY, pageX: lpX, pageY: lpY } as any, t, list);
+      }, 500);
+    }, { passive: true });
+    line.addEventListener("touchmove", (ev) => {
+      if (lpTimer === null || !ev.touches.length) return;
+      if (Math.hypot(ev.touches[0].clientX - lpX, ev.touches[0].clientY - lpY) > 10) {
+        window.clearTimeout(lpTimer);
+        lpTimer = null;
+      }
+    }, { passive: true });
+    const cancelLp = () => {
+      if (lpTimer !== null) {
+        window.clearTimeout(lpTimer);
+        lpTimer = null;
+      }
+    };
+    line.addEventListener("touchend", (ev) => {
+      cancelLp();
+      if (lpFired) ev.preventDefault();
+    });
+    line.addEventListener("touchcancel", cancelLp, { passive: true });
+
     if (this.expanded.has(t.id)) {
       const openSubs = t.children.filter((c) => c.status === " ");
       const doneSubs = t.children.filter((c) => c.status !== " ");
@@ -2635,6 +2848,13 @@ export class ShixuView extends ItemView {
 
   private buildDetail(el: HTMLElement, list: ListInfo, t: TaskNode) {
     const head = el.createDiv("sx-detail-head");
+    const backBtn = head.createEl("button", { cls: "sx-mobile-back-btn", text: "‹ 返回" });
+    backBtn.addEventListener("click", () => {
+      void this.flushPendingEdits().then(() => {
+        this.selectedId = null;
+        this.render();
+      });
+    });
     const listPill = head.createDiv("sx-detail-listpill");
     const ic = listPill.createSpan("sx-list-ic sx-list-ic-sm c-" + this.store.colorOf(list.name));
     setIcon(ic, this.store.iconOf(list.name));
