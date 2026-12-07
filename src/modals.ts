@@ -4,7 +4,7 @@ import { addDays, fmtDate, humanDate, humanRepeat, parseDate, parseSmartInput, t
 import { LIST_ICONS, PALETTE, TaskStore } from "./store";
 
 export function isImeEvent(ev: KeyboardEvent): boolean {
-  return ev.isComposing || (ev as any).keyCode === 229;
+  return ev.isComposing || ev.key === "Process";
 }
 
 /** 渲染智能解析实时预览标签（仅在用户输入了可识别关键词时浮现） */
@@ -12,7 +12,7 @@ export function renderSmartPreview(container: HTMLElement, raw: string) {
   container.empty();
   const v = raw.trim();
   if (!v) {
-    container.style.display = "none";
+    container.addClass("sx-hidden");
     return;
   }
   const p = parseSmartInput(v);
@@ -26,10 +26,10 @@ export function renderSmartPreview(container: HTMLElement, raw: string) {
   for (const tag of p.tags) chips.push({ text: `#${tag}`, cls: "sx-chip-tag" });
 
   if (!chips.length) {
-    container.style.display = "none";
+    container.addClass("sx-hidden");
     return;
   }
-  container.style.display = "flex";
+  container.removeClass("sx-hidden");
   for (const c of chips) {
     container.createSpan("sx-smart-chip " + c.cls).setText(c.text);
   }
@@ -83,7 +83,7 @@ export class TextPromptModal extends Modal {
     btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
     btns.createEl("button", { cls: "sx-btn-primary", text: this.opts.confirmText || "确定" }).addEventListener("click", () => void submit());
 
-    setTimeout(() => {
+    window.setTimeout(() => {
       input.focus();
       input.select();
     }, 30);
@@ -124,7 +124,7 @@ export class ConfirmModal extends Modal {
       this.close();
       await this.opts.onConfirm();
     });
-    setTimeout(() => okBtn.focus(), 30);
+    window.setTimeout(() => okBtn.focus(), 30);
   }
 
   onClose() {
@@ -247,7 +247,7 @@ export class AddTaskModal extends Modal {
       placeholder: "",
     });
     const preview = editorCard.createDiv("sx-smart-preview");
-    preview.style.display = "none";
+    preview.addClass("sx-hidden");
     input.addEventListener("input", () => renderSmartPreview(preview, input.value));
 
     const noteArea = editorCard.createEl("textarea", {
@@ -336,14 +336,14 @@ export class AddTaskModal extends Modal {
     const metaRow = metaSection.createDiv("sx-add-row");
 
     const sel = metaRow.createEl("select", { cls: "sx-add-field" });
-    for (const l of this.store.lists) sel.createEl("option", { value: l.name, text: l.name });
+    for (const l of this.store.lists) { const opt = sel.createEl("option", { text: l.name }); opt.value = l.name; }
     if (this.opts.defaultList && this.store.list(this.opts.defaultList)) {
       sel.value = this.opts.defaultList;
     }
 
     const rep = metaRow.createEl("select", { cls: "sx-add-field" });
     const repOpts = ["", "every day", "every weekday", "every week", "every month", "every year"];
-    for (const o of repOpts) rep.createEl("option", { value: o, text: o ? humanRepeat(o) : "不重复" });
+    for (const o of repOpts) { const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" }); opt.value = o; }
     if (this.opts.repeat && repOpts.includes(this.opts.repeat)) rep.value = this.opts.repeat;
 
     const tagInp = metaRow.createEl("input", {
@@ -406,7 +406,7 @@ export class AddTaskModal extends Modal {
     btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
     btns.createEl("button", { cls: "sx-btn-primary", text: "创建事项" }).addEventListener("click", () => void submit());
 
-    setTimeout(() => input.focus(), 30);
+    window.setTimeout(() => input.focus(), 30);
   }
 
   onClose() {

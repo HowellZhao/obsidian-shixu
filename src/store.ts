@@ -121,7 +121,7 @@ export function parseTaskLine(line: string): TaskNode | null {
     node.repeat = rmStd[1].trim().toLowerCase();
     rest = rest.replace(rmStd[0], "");
   } else {
-    const rmFallback = /🔁\s*([^📅⏰✅❌\[]+)/.exec(rest);
+    const rmFallback = /🔁\s*([^📅⏰✅❌[]+)/u.exec(rest);
     if (rmFallback) {
       node.repeat = rmFallback[1].trim();
       rest = rest.replace(rmFallback[0], "");
@@ -678,7 +678,7 @@ export class TaskStore extends Events {
     const file = this.app.vault.getAbstractFileByPath(list.path);
     if (file) {
       this.markSelfWrite(list.path);
-      await this.app.vault.delete(file as any);
+      await this.app.fileManager.trashFile(file);
     }
     const s = this.getSettings();
     s.listOrder = (s.listOrder || []).filter((n) => n !== name);
@@ -712,7 +712,7 @@ export class TaskStore extends Events {
     await this.saveSettings();
     this.markSelfWrite(list.path);
     this.markSelfWrite(targetPath);
-    await this.app.fileManager.renameFile(file as any, targetPath);
+    await this.app.fileManager.renameFile(file, targetPath);
     const f = this.app.vault.getAbstractFileByPath(targetPath);
     if (f instanceof TFile) {
       const content = await this.app.vault.read(f);

@@ -723,8 +723,44 @@ export class ShixuView extends ItemView {
       });
       item.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
-        this.openListMenu(ev as MouseEvent, l);
+        this.openListMenu(ev, l);
       });
+    }
+
+    // 标签总览入口（PC 左侧栏 & 手机 ☰ 抽屉均可一键按 #标签 筛选全部事项）
+    const allTags = this.store.allTags();
+    if (allTags.length) {
+      const tagHead = el.createDiv("sx-rail-group sx-rail-group-row");
+      tagHead.createSpan().setText("标签");
+      if (this.activeTag) {
+        const clr = tagHead.createEl("button", { cls: "sx-rail-tag-clear", text: "清除" });
+        clr.addEventListener("click", () => {
+          this.activeTag = null;
+          this.mobileNavOpen = false;
+          this.render();
+        });
+      }
+      const tagWrap = el.createDiv("sx-rail-tags");
+      for (const item of allTags) {
+        const isOn = this.activeTag === item.tag;
+        const row = tagWrap.createDiv("sx-rail-item sx-rail-tag-item" + (isOn ? " is-active" : ""));
+        const left = row.createDiv("sx-rail-left");
+        left.createSpan("sx-rail-hash").setText("#");
+        left.createSpan("sx-rail-label").setText(item.tag);
+        row.createSpan("sx-rail-badge").setText(String(item.count));
+        row.addEventListener("click", async () => {
+          if (this.pendingMemoFlush) {
+            await this.pendingMemoFlush();
+            this.pendingMemoFlush = null;
+          }
+          this.activeTag = this.activeTag === item.tag ? null : item.tag;
+          if (this.activeTag && (this.section === "memo" || this.section === "stats")) {
+            this.section = "list";
+          }
+          this.mobileNavOpen = false;
+          this.render();
+        });
+      }
     }
   }
 
@@ -849,7 +885,7 @@ export class ShixuView extends ItemView {
       }
       menu.addSeparator();
       menu.addItem((m) => m.setTitle("复制今日日报").setIcon("copy").onClick(async () => {
-        try { await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store)); new Notice("今日日报已复制"); } catch {}
+        try { await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store)); new Notice("今日日报已复制"); } catch (e) { console.debug(e); }
       }));
     } else if (this.section === "week") {
       menu.addItem((m) => m.setTitle("上一周").setIcon("chevron-left").onClick(() => { this.planOffset -= 7; this.render(); }));
@@ -872,7 +908,7 @@ export class ShixuView extends ItemView {
         this.monthOnlyDone = !this.monthOnlyDone; this.render();
       }));
       menu.addItem((m) => m.setTitle("复制本月月报").setIcon("copy").onClick(async () => {
-        try { await navigator.clipboard.writeText(buildMonthlyMarkdownReport(this.store, y, mIdx)); new Notice("本月月报已复制"); } catch {}
+        try { await navigator.clipboard.writeText(buildMonthlyMarkdownReport(this.store, y, mIdx)); new Notice("本月月报已复制"); } catch (e) { console.debug(e); }
       }));
     } else if (this.section === "schedule") {
       menu.addItem((m) => m.setTitle("前一天").setIcon("chevron-left").onClick(() => { this.scheduleOffset -= 1; this.render(); }));
@@ -1137,16 +1173,16 @@ export class ShixuView extends ItemView {
     const input = wrap.createEl("input", { cls: "sx-search", type: "text", placeholder: "" });
     input.value = initial;
     const clearBtn = wrap.createEl("button", { cls: "sx-search-clear", text: "×", title: "清空" });
-    clearBtn.style.display = initial ? "flex" : "none";
+    clearBtn.toggleClass("sx-hidden", !initial);
 
     input.addEventListener("input", () => {
       const v = input.value.trim();
-      clearBtn.style.display = v ? "flex" : "none";
+      clearBtn.toggleClass("sx-hidden", !v);
       onChange(v);
     });
     clearBtn.addEventListener("click", () => {
       input.value = "";
-      clearBtn.style.display = "none";
+      clearBtn.addClass("sx-hidden");
       onChange("");
       input.focus();
     });
@@ -1191,9 +1227,11 @@ export class ShixuView extends ItemView {
   private buildQuadFilterBar(el: HTMLElement) {
     // 1. 清单下拉筛选
     const sel = el.createEl("select", { cls: "sx-quad-filter-sel" });
-    sel.createEl("option", { value: "", text: "全部清单" });
+    const allOpt = sel.createEl("option", { text: "全部清单" });
+    allOpt.value = "";
     for (const l of this.store.lists) {
-      sel.createEl("option", { value: l.name, text: l.name });
+      const opt = sel.createEl("option", { text: l.name });
+      opt.value = l.name;
     }
     sel.value = this.quadListFilter && this.store.list(this.quadListFilter) ? this.quadListFilter : "";
     sel.addEventListener("change", () => {
@@ -1611,7 +1649,7 @@ export class ShixuView extends ItemView {
       if (i > 0) {
         const chev = head.createSpan("sx-agenda-chev");
         setIcon(chev, collapsed ? "chevron-right" : "chevron-down");
-        head.style.cursor = "pointer";
+        head.addClass("is-clickable");
         head.addEventListener("click", () => {
           if (this.collapsedGroups.has(`day:${d}`)) this.collapsedGroups.delete(`day:${d}`);
           else this.collapsedGroups.add(`day:${d}`);
@@ -2091,9 +2129,9 @@ export class ShixuView extends ItemView {
     const folder = this.store.memoFolder;
     const rootFolder = this.app.vault.getAbstractFileByPath(folder);
     const names = new Set<string>();
-    if (rootFolder && (rootFolder as TFolder).children) {
-      for (const ch of (rootFolder as TFolder).children) {
-        if ((ch as TFolder).children !== undefined) names.add(ch.name);
+    if (rootFolder instanceof TFolder) {
+      for (const ch of rootFolder.children) {
+        if (ch instanceof TFolder) names.add(ch.name);
       }
     }
     return [...names];
@@ -2136,7 +2174,7 @@ export class ShixuView extends ItemView {
           await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
           const target = normalizePath(`${dir}/${f.name}`);
           if (target === f.path) return;
-          await this.app.fileManager.renameFile(f as any, target);
+          await this.app.fileManager.renameFile(f, target);
           if (this.selectedMemo === f.path) this.selectedMemo = target;
           new Notice(`已归类至「${value}」`);
           this.render();
@@ -2237,7 +2275,7 @@ export class ShixuView extends ItemView {
         title.value = file.basename;
         return;
       }
-      await this.app.fileManager.renameFile(file as any, target);
+      await this.app.fileManager.renameFile(file, target);
       this.selectedMemo = target;
       this.render();
     });
@@ -2303,7 +2341,7 @@ export class ShixuView extends ItemView {
         const dir = sel.value === "未分类" ? folder : `${folder}/${sel.value}`;
         await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
         const target = normalizePath(`${dir}/${file.name}`);
-        await this.app.fileManager.renameFile(file as any, target);
+        await this.app.fileManager.renameFile(file, target);
         this.selectedMemo = target;
         this.render();
       });
@@ -2321,7 +2359,7 @@ export class ShixuView extends ItemView {
         onConfirm: async () => {
           dirty = false;
           if (saveTimer !== null) window.clearTimeout(saveTimer);
-          await this.app.vault.delete(file as any);
+          await this.app.fileManager.trashFile(file);
           this.selectedMemo = null;
           this.render();
           new Notice("已删除");
@@ -2496,7 +2534,7 @@ export class ShixuView extends ItemView {
     setIcon(box.createSpan("sx-quickadd-ic"), "plus");
     const input = box.createEl("input", { type: "text", placeholder: "" });
     const preview = wrap.createDiv("sx-smart-preview");
-    preview.style.display = "none";
+    preview.addClass("sx-hidden");
 
     box.addEventListener("mousedown", (ev) => {
       if (ev.target === box) {
@@ -2513,7 +2551,7 @@ export class ShixuView extends ItemView {
         this.focusList = listName;
         await this.store.addTask(listName, v, undefined, this.activeTag ? { tags: [this.activeTag] } : undefined);
         input.value = "";
-        preview.style.display = "none";
+        preview.addClass("sx-hidden");
       } else if (ev.key === "Escape") {
         input.blur();
       }
@@ -2554,7 +2592,7 @@ export class ShixuView extends ItemView {
     setIcon(bar.createSpan("sx-quickadd-ic"), "plus");
     const input = bar.createEl("input", { type: "text", placeholder: "" });
     const preview = outer.createDiv("sx-smart-preview");
-    preview.style.display = "none";
+    preview.addClass("sx-hidden");
 
     input.addEventListener("input", () => renderSmartPreview(preview, input.value));
 
@@ -2564,7 +2602,7 @@ export class ShixuView extends ItemView {
       this.lastAddList = sel.value;
       await this.smartAdd(v, { date: opts.date, listName: sel.value, repeat: opts.repeat, flags: opts.flags });
       input.value = "";
-      preview.style.display = "none";
+      preview.addClass("sx-hidden");
       opts.onAdded?.();
     };
 
@@ -2652,10 +2690,7 @@ export class ShixuView extends ItemView {
     titleSpan.addEventListener("dblclick", (ev) => {
       if (this.batchMode) return;
       ev.stopPropagation();
-      const inp = document.createElement("input");
-      inp.type = "text";
-      inp.className = "sx-inline-edit";
-      inp.value = t.title;
+      const inp = title.createEl("input", { cls: "sx-inline-edit", type: "text", value: t.title });
       titleSpan.replaceWith(inp);
       inp.focus();
       inp.select();
@@ -2756,7 +2791,7 @@ export class ShixuView extends ItemView {
       lpTimer = window.setTimeout(() => {
         lpTimer = null;
         lpFired = true;
-        try { (navigator as any).vibrate?.(15); } catch {}
+        try { (navigator as any).vibrate?.(15); } catch (e) { console.debug(e); }
         this.taskMenu({ clientX: lpX, clientY: lpY, pageX: lpX, pageY: lpY } as any, t, list);
       }, 500);
     }, { passive: true });
@@ -2902,17 +2937,34 @@ export class ShixuView extends ItemView {
     const metaRow = el.createDiv("sx-detail-row");
     const rep = metaRow.createEl("select");
     const options = ["", "every day", "every weekday", "every week", "every month", "every year"];
-    for (const o of options) rep.createEl("option", { value: o, text: o ? humanRepeat(o) : "不重复" });
-    if (t.repeat && !options.includes(t.repeat)) rep.createEl("option", { value: t.repeat, text: humanRepeat(t.repeat) });
+    for (const o of options) {
+      const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" });
+      opt.value = o;
+    }
+    if (t.repeat && !options.includes(t.repeat)) {
+      const opt = rep.createEl("option", { text: humanRepeat(t.repeat) });
+      opt.value = t.repeat;
+    }
     rep.value = t.repeat || "";
     rep.addEventListener("change", () => void this.store.update(t.id, { repeat: rep.value || null }));
 
     const ls = metaRow.createEl("select");
-    for (const l of this.store.lists) ls.createEl("option", { value: l.name, text: `清单：${l.name}` });
+    for (const l of this.store.lists) {
+      const opt = ls.createEl("option", { text: `清单：${l.name}` });
+      opt.value = l.name;
+    }
     ls.value = list.name;
-    ls.addEventListener("change", async () => {
-      if (ls.value === list.name) return;
-      await this.store.moveTask(t.id, ls.value);
+    ls.addEventListener("change", () => {
+      const targetName = ls.value;
+      if (!targetName || targetName === list.name) return;
+      void (async () => {
+        await this.flushPendingEdits();
+        const movedId = await this.store.moveTask(t.id, targetName);
+        if (movedId) {
+          this.selectedId = movedId;
+          new Notice(`已移动到「${targetName}」`);
+        }
+      })();
     });
 
     const flags = el.createDiv("sx-detail-row");
@@ -3044,7 +3096,7 @@ export class ShixuView extends ItemView {
   private openFile(path: string) {
     if (!path) return;
     const f = this.app.vault.getAbstractFileByPath(path);
-    if (f) this.app.workspace.getLeaf(false).openFile(f as any);
+    if (f instanceof TFile) void this.app.workspace.getLeaf(false).openFile(f);
   }
 
   private promptNewList() {
