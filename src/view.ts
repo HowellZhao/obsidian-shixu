@@ -1,35 +1,177 @@
-// 主视图：左侧导航 + 事项分栏看板 + 右侧详情面板
-import { ItemView, Menu, Modal, Notice, WorkspaceLeaf, setIcon, normalizePath, TFile } from "obsidian";
-import { humanDate, humanRepeat, overdueDays, today, addDays, fmtDate, parseDate, WEEKDAYS } from "./dates";
-import { dayLabel, isFestival, isTerm } from "./lunar";
-import { ListInfo, TaskNode, TaskStore, walkTasks, smartSort, PALETTE } from "./store";
+// 主视图 v3.0：极简专注架构 · 侧边栏可拖拽清单 + 列表/看板双模式 + 绿色热力月历滚动流 + 单列一周 + 多日层叠一天 + 小时时间轴日程 + 悬浮详情抽屉
+import { ItemView, Menu, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
+import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, today } from "./dates";
+import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, isImeEvent, renderSmartPreview } from "./modals";
+import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
+import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort } from "./store";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
 
-type Section = "list" | "quadrant" | "schedule" | "undated" | "repeat" | "memo" | "day" | "week" | "month";
+export type Section = "list" | "single-list" | "quadrant" | "schedule" | "undated" | "repeat" | "memo" | "day" | "week" | "month" | "stats";
+type QuickFilter = "all" | "important" | "urgent" | "today" | "overdue" | "repeat";
 
-const SECTIONS: { key: Section; label: string; group: string }[] = [
-  { key: "list", label: "全部", group: "事项" },
-  { key: "quadrant", label: "四象限", group: "事项" },
-  { key: "schedule", label: "日程", group: "事项" },
-  { key: "undated", label: "清单", group: "事项" },
-  { key: "repeat", label: "重复", group: "事项" },
-  { key: "memo", label: "备忘录", group: "记录" },
-  { key: "day", label: "我的一天", group: "规划" },
-  { key: "week", label: "我的一周", group: "规划" },
-  { key: "month", label: "我的一月", group: "规划" },
+const SECTIONS: { key: Section; label: string; group: string; icon: string }[] = [
+  { key: "list", label: "全部", group: "事项", icon: "inbox" },
+  { key: "quadrant", label: "四象限", group: "事项", icon: "layout-grid" },
+  { key: "schedule", label: "日程", group: "事项", icon: "clock" },
+  { key: "undated", label: "待排期", group: "事项", icon: "archive" },
+  { key: "repeat", label: "重复", group: "事项", icon: "repeat" },
+  { key: "memo", label: "备忘录", group: "记录", icon: "sticky-note" },
+  { key: "day", label: "我的一天", group: "规划", icon: "sun" },
+  { key: "week", label: "我的一周", group: "规划", icon: "calendar-days" },
+  { key: "month", label: "我的一月", group: "规划", icon: "calendar" },
+  { key: "stats", label: "统计复盘", group: "洞察", icon: "bar-chart-3" },
 ];
+
+const QUICK_FILTERS: { key: QuickFilter; label: string }[] = [
+  { key: "all", label: "全部" },
+  { key: "today", label: "今天" },
+  { key: "overdue", label: "已顺延" },
+  { key: "important", label: "重要" },
+  { key: "urgent", label: "紧急" },
+  { key: "repeat", label: "重复" },
+];
+
+function renderLinkedText(container: HTMLElement, text: string, onOpenLink: (link: string) => void) {
+  container.empty();
+  const re = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+  let lastIdx = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > lastIdx) container.appendText(text.slice(lastIdx, m.index));
+    const target = m[1].trim();
+    const display = (m[2] || m[1]).trim();
+    const a = container.createSpan("sx-wikilink");
+    a.setText(display);
+    a.title = target;
+    a.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      onOpenLink(target);
+    });
+    lastIdx = m.index + m[0].length;
+  }
+  if (lastIdx < text.length) container.appendText(text.slice(lastIdx));
+}
+
+function renderMarkdownPreview(container: HTMLElement, md: string) {
+  container.empty();
+  const lines = md.split(/\r?\n/);
+  let inCode = false;
+  let codeLines: string[] = [];
+
+  const appendInline = (el: HTMLElement, text: string) => {
+    const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text))) {
+      if (m.index > last) el.appendText(text.slice(last, m.index));
+      const tok = m[0];
+      if (tok.startsWith("`")) el.createEl("code", { text: tok.slice(1, -1) });
+      else if (tok.startsWith("**")) el.createEl("strong", { text: tok.slice(2, -2) });
+      else el.createEl("em", { text: tok.slice(1, -1) });
+      last = m.index + tok.length;
+    }
+    if (last < text.length) el.appendText(text.slice(last));
+  };
+
+  for (const line of lines) {
+    if (/^```/.test(line.trim())) {
+      if (!inCode) {
+        inCode = true;
+        codeLines = [];
+      } else {
+        inCode = false;
+        container.createEl("pre").createEl("code", { text: codeLines.join("\n") });
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(line);
+      continue;
+    }
+    if (!line.trim()) {
+      container.createDiv("sx-md-sp");
+      continue;
+    }
+    const hm = /^(#{1,4})\s+(.+)$/.exec(line);
+    if (hm) {
+      const h = container.createEl(`h${hm[1].length}` as keyof HTMLElementTagNameMap);
+      appendInline(h, hm[2]);
+      continue;
+    }
+    if (/^>\s?/.test(line)) {
+      const bq = container.createEl("blockquote");
+      appendInline(bq, line.replace(/^>\s?/, ""));
+      continue;
+    }
+    const tm = /^\s*-\s+\[([ xX])\]\s+(.+)$/.exec(line);
+    if (tm) {
+      const row = container.createDiv("sx-md-check" + (tm[1] !== " " ? " is-done" : ""));
+      row.createSpan("sx-md-box").setText(tm[1] !== " " ? "☑" : "☐");
+      const sp = row.createSpan();
+      appendInline(sp, tm[2]);
+      continue;
+    }
+    const lm = /^\s*[-*]\s+(.+)$/.exec(line);
+    if (lm) {
+      const row = container.createDiv("sx-md-li");
+      row.createSpan("sx-md-bullet").setText("•");
+      const sp = row.createSpan();
+      appendInline(sp, lm[1]);
+      continue;
+    }
+    const p = container.createEl("p");
+    appendInline(p, line);
+  }
+}
 
 export class ShixuView extends ItemView {
   private store: TaskStore;
-  private section: Section = "list";
+  private section: Section = "day";
+  private activeListName: string | null = null;
   private query = "";
+  private quickFilter: QuickFilter = "all";
+  private activeTag: string | null = null;
   private selectedId: string | null = null;
   private focusList: string | null = null;
+  private focusSubtaskInput = false;
   private expanded = new Set<string>();
+  private expandedDoneSubs = new Set<string>();
+  private collapsedGroups = new Set<string>();
+  private expandedDoneCols = new Set<string>();
+  private donePageLimits = new Map<string, number>();
+  private statsTrendDays: 14 | 30 = 14;
+  private lastRenderedDay: string = today();
+  private dayTickTimer: number | null = null;
+  private pendingDetailFlush: (() => Promise<void>) | null = null;
+  private expandedQuad: string | null = null;
+  private quadListFilter: string = ""; // "" = 全部清单
+  private quadDateFilter: "all" | "today" | "week" | "month" | "overdue" | "dated" | "undated" | "custom" = "all";
+  private quadCustomDate: string = "";
   private monthCursor = new Date();
+  private monthSelectedDate: string = today();
+  private monthOnlyDone = false;
+  private needScrollMonthToSelected = false;
+  private needScrollWeekToToday = false;
+  private needScrollScheduleToNow = false;
   private planOffset = 0;
+  private scheduleOffset = 0;
+  private lastAddList: string | null = null;
   private saveSettings: () => Promise<void>;
+
+  // 批量管理状态
+  private batchMode = false;
+  private batchIds = new Set<string>();
+
+  // 备忘录状态
+  private memoFolder: string | null = null;
+  private selectedMemo: string | null = null;
+  private memoQuery = "";
+  private memoPreview = false;
+  private memoRenderToken = 0;
+  private pendingMemoFlush: (() => Promise<void>) | null = null;
+
+  private keyHandler = (ev: KeyboardEvent) => this.onGlobalKey(ev);
 
   constructor(leaf: WorkspaceLeaf, store: TaskStore, saveSettings: () => Promise<void>) {
     super(leaf);
@@ -47,78 +189,383 @@ export class ShixuView extends ItemView {
     return "calendar-check";
   }
 
-  async onOpen() {
-    this.registerEvent(this.store.on("update", () => this.render()));
-    await this.store.load();
+  setSection(sec: Section) {
+    this.section = sec;
+    if (sec === "month") this.needScrollMonthToSelected = true;
+    if (sec === "week") this.needScrollWeekToToday = true;
+    if (sec === "schedule") this.needScrollScheduleToNow = true;
     this.render();
   }
 
-  async onClose() {}
+  async onOpen() {
+    this.registerEvent(this.store.on("update", () => this.render()));
+    this.contentEl.addEventListener("keydown", this.keyHandler);
+    this.contentEl.tabIndex = -1;
+    this.lastRenderedDay = today();
+    const defSec = this.store.getSettings().defaultSection as Section | undefined;
+    if (defSec && SECTIONS.some((x) => x.key === defSec)) {
+      this.section = defSec;
+    } else {
+      this.section = "day";
+    }
+    if (this.section === "month") this.needScrollMonthToSelected = true;
+    if (this.section === "week") this.needScrollWeekToToday = true;
+    if (this.section === "schedule") this.needScrollScheduleToNow = true;
+    await this.store.load();
+    this.render();
+    // 长期常驻防跨天失步：每 60 秒检测跨天自动顺延与刷新，并同步日程红线位置
+    this.dayTickTimer = window.setInterval(() => {
+      const cur = today();
+      if (cur !== this.lastRenderedDay) {
+        const prevDay = this.lastRenderedDay;
+        this.lastRenderedDay = cur;
+        if (this.monthSelectedDate === prevDay) this.monthSelectedDate = cur;
+        void (async () => {
+          if (this.store.getSettings().autoPostpone !== false) {
+            await this.store.applyAutoPostpone();
+          }
+          this.render();
+        })();
+      } else if (this.section === "schedule" && this.scheduleOffset === 0) {
+        const nowLine = this.contentEl.querySelector(".sx-tl-nowline") as HTMLElement | null;
+        if (nowLine) {
+          nowLine.style.top = `${Math.round((new Date().getMinutes() / 60) * 100)}%`;
+        }
+      }
+    }, 60000);
+  }
 
-  // ---------- 渲染 ----------
+  async onClose() {
+    this.contentEl.removeEventListener("keydown", this.keyHandler);
+    if (this.dayTickTimer !== null) {
+      window.clearInterval(this.dayTickTimer);
+      this.dayTickTimer = null;
+    }
+    if (this.pendingDetailFlush) {
+      await this.pendingDetailFlush();
+      this.pendingDetailFlush = null;
+    }
+    if (this.pendingMemoFlush) {
+      await this.pendingMemoFlush();
+      this.pendingMemoFlush = null;
+    }
+  }
+
+  private async flushPendingEdits() {
+    if (this.pendingDetailFlush) {
+      const fn = this.pendingDetailFlush;
+      this.pendingDetailFlush = null;
+      await fn();
+    }
+    if (this.pendingMemoFlush) {
+      const fn = this.pendingMemoFlush;
+      this.pendingMemoFlush = null;
+      await fn();
+    }
+  }
+
+  // ---------- 键盘快捷键 ----------
+
+  private onGlobalKey(ev: KeyboardEvent) {
+    const target = ev.target as HTMLElement | null;
+    const inInput = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+
+    // 备忘录 Ctrl/Cmd + E 快捷切换编辑与预览
+    if (this.section === "memo" && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "e") {
+      ev.preventDefault();
+      void (async () => {
+        if (this.pendingMemoFlush) await this.pendingMemoFlush();
+        this.memoPreview = !this.memoPreview;
+        this.render();
+      })();
+      return;
+    }
+
+    if (ev.key === "Escape") {
+      if (inInput) {
+        (target as HTMLElement).blur();
+      } else if (this.expandedQuad) {
+        this.expandedQuad = null;
+        this.render();
+      } else if (this.batchMode) {
+        this.batchMode = false;
+        this.batchIds.clear();
+        this.render();
+      } else if (this.selectedId) {
+        void this.flushPendingEdits().then(() => {
+          this.selectedId = null;
+          this.render();
+        });
+      } else if (this.query || this.activeTag) {
+        this.query = "";
+        this.activeTag = null;
+        this.render();
+      }
+      return;
+    }
+
+    if (inInput) return;
+
+    if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey) {
+      const search = this.contentEl.querySelector(".sx-search") as HTMLInputElement | null;
+      if (search) {
+        ev.preventDefault();
+        search.focus();
+        search.select();
+      }
+      return;
+    }
+
+    if (ev.key.toLowerCase() === "n" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      this.openContextAddModal();
+      return;
+    }
+
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && !ev.shiftKey) {
+      if (this.store.canUndo) {
+        ev.preventDefault();
+        void this.doUndo();
+      }
+      return;
+    }
+
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      const taskEls = [...this.contentEl.querySelectorAll<HTMLElement>(".sx-task[data-id]")];
+      if (!taskEls.length) return;
+      ev.preventDefault();
+      const idx = this.selectedId ? taskEls.findIndex((el) => el.dataset.id === this.selectedId) : -1;
+      const nextIdx = ev.key === "ArrowDown" ? (idx + 1) % taskEls.length : (idx <= 0 ? taskEls.length - 1 : idx - 1);
+      this.selectedId = taskEls[nextIdx].dataset.id || null;
+      this.render();
+      const activeEl = this.contentEl.querySelector(`.sx-task[data-id="${this.selectedId}"]`);
+      activeEl?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+
+    if (ev.key === " " && this.selectedId) {
+      ev.preventDefault();
+      void this.store.toggle(this.selectedId);
+    }
+  }
+
+  private async doUndo() {
+    const label = await this.store.undo();
+    if (label) new Notice(`已撤销：${label}`);
+  }
+
+  private openContextAddModal(overrides?: {
+    dateStr?: string;
+    timeStr?: string;
+    repeat?: string;
+    important?: boolean;
+    urgent?: boolean;
+    defaultList?: string | null;
+  }) {
+    let defaultDate = overrides?.dateStr;
+    if (defaultDate === undefined) {
+      if (this.section === "day" || this.section === "schedule") defaultDate = today();
+      else if (this.section === "month") defaultDate = this.monthSelectedDate;
+      else if (this.section === "quadrant") {
+        if (this.quadDateFilter === "today") defaultDate = today();
+        else if (this.quadDateFilter === "custom" && this.quadCustomDate) defaultDate = this.quadCustomDate;
+      }
+    }
+    const defaultList =
+      overrides?.defaultList ??
+      (this.section === "single-list" ? this.activeListName : null) ??
+      (this.section === "quadrant" && this.quadListFilter ? this.quadListFilter : null) ??
+      this.lastAddList;
+
+    new AddTaskModal(this.app, this.store, {
+      dateStr: defaultDate,
+      timeStr: overrides?.timeStr,
+      repeat: overrides?.repeat,
+      important: overrides?.important,
+      urgent: overrides?.urgent,
+      defaultList,
+      defaultTag: this.activeTag,
+      onDone: (l) => (this.lastAddList = l),
+    }).open();
+  }
+
+  // ---------- 滚动位置保存与恢复 ----------
+
+  private captureScroll(): { boardLeft: number; boardTop: number; cols: Map<string, number>; detailTop: number; memoListTop: number } {
+    const board = this.contentEl.querySelector(".sx-board") as HTMLElement | null;
+    const cols = new Map<string, number>();
+    this.contentEl.querySelectorAll<HTMLElement>("[data-scroll-key]").forEach((el) => {
+      const k = el.dataset.scrollKey;
+      if (k) cols.set(k, el.scrollTop);
+    });
+    const detail = this.contentEl.querySelector(".sx-detail") as HTMLElement | null;
+    const memoList = this.contentEl.querySelector(".sx-memo-list") as HTMLElement | null;
+    return {
+      boardLeft: board?.scrollLeft || 0,
+      boardTop: board?.scrollTop || 0,
+      cols,
+      detailTop: detail?.scrollTop || 0,
+      memoListTop: memoList?.scrollTop || 0,
+    };
+  }
+
+  private restoreScroll(snap: ReturnType<ShixuView["captureScroll"]>) {
+    const board = this.contentEl.querySelector(".sx-board") as HTMLElement | null;
+    if (board) {
+      board.scrollLeft = snap.boardLeft;
+      board.scrollTop = snap.boardTop;
+    }
+    this.contentEl.querySelectorAll<HTMLElement>("[data-scroll-key]").forEach((el) => {
+      const k = el.dataset.scrollKey;
+      if (k && snap.cols.has(k)) el.scrollTop = snap.cols.get(k)!;
+    });
+    const detail = this.contentEl.querySelector(".sx-detail") as HTMLElement | null;
+    if (detail) detail.scrollTop = snap.detailTop;
+    const memoList = this.contentEl.querySelector(".sx-memo-list") as HTMLElement | null;
+    if (memoList) memoList.scrollTop = snap.memoListTop;
+  }
+
+  // ---------- 主渲染 ----------
 
   private render() {
+    const scrollSnap = this.captureScroll();
     const root = this.contentEl;
     root.empty();
-    root.addClass("sx-root");
+    root.classList.add("sx-root");
     this.buildRail(root.createDiv("sx-rail"));
 
     const main = root.createDiv("sx-main");
     this.buildHeader(main.createDiv("sx-header"));
+
+    if (this.section === "list" || this.section === "single-list") {
+      this.buildFilterBar(main.createDiv("sx-filterbar"));
+    } else if (this.section === "quadrant") {
+      this.buildQuadFilterBar(main.createDiv("sx-filterbar sx-quad-filterbar"));
+    } else if (this.section !== "memo" && this.section !== "stats" && (this.query || this.activeTag)) {
+      this.buildActiveFilterBanner(main.createDiv("sx-filterbar"));
+    }
+
     const body = main.createDiv("sx-body");
     const board = body.createDiv("sx-board");
+    this.renderCurrentBoard(board);
 
+    // 悬浮抽屉式详情面板（不挤压主视图）
+    if (this.selectedId && this.section !== "memo" && this.section !== "stats" && !this.batchMode) {
+      const hit = this.store.find(this.selectedId);
+      if (hit) {
+        const backdrop = body.createDiv("sx-drawer-backdrop");
+        backdrop.addEventListener("click", () => {
+          void this.flushPendingEdits().then(() => {
+            this.selectedId = null;
+            this.render();
+          });
+        });
+        this.buildDetail(body.createDiv("sx-detail"), hit.list, hit.task);
+      } else {
+        this.selectedId = null;
+      }
+    }
+
+    if (this.batchMode && this.section !== "memo" && this.section !== "stats") {
+      this.buildBatchBar(main.createDiv("sx-batchbar"));
+    }
+
+    this.restoreScroll(scrollSnap);
+
+    // 月历选中日平滑居中滚动定位
+    if (this.section === "month" && this.needScrollMonthToSelected) {
+      this.needScrollMonthToSelected = false;
+      const targetDay = board.querySelector(`.sx-month-day-card[data-date="${this.monthSelectedDate}"]`);
+      if (targetDay) targetDay.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    if (this.section === "week" && this.needScrollWeekToToday) {
+      this.needScrollWeekToToday = false;
+      const todayCard = board.querySelector(".sx-day-card.is-today");
+      if (todayCard) todayCard.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    if (this.section === "schedule" && this.needScrollScheduleToNow) {
+      this.needScrollScheduleToNow = false;
+      const nowRow = board.querySelector(".sx-tl-row.is-now-hour");
+      if (nowRow) nowRow.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+
+    if (this.focusList) {
+      const targetName = this.focusList;
+      this.focusList = null;
+      const col = board.querySelector(`[data-list="${CSS.escape(targetName)}"]`);
+      const input = col?.querySelector(".sx-quickadd input, .sx-addbar input") as HTMLInputElement | null;
+      if (input) input.focus();
+    }
+
+    if (this.focusSubtaskInput) {
+      this.focusSubtaskInput = false;
+      const subInput = body.querySelector(".sx-detail .sx-sub-add") as HTMLInputElement | null;
+      if (subInput) subInput.focus();
+    }
+  }
+
+  private renderCurrentBoard(board: HTMLElement) {
+    board.empty();
+    board.className = "sx-board";
     switch (this.section) {
       case "list":
-        this.renderBoard(board);
+        if (this.boardLayout() === "kanban") this.renderKanbanBoard(board);
+        else this.renderFocusedAllList(board);
+        break;
+      case "single-list":
+        this.renderSingleList(board);
         break;
       case "undated":
-        this.renderBoard(board);
+        this.renderUndatedInbox(board);
         break;
       case "repeat":
-        this.renderBoard(board, (t) => !!t.repeat, true);
+        this.renderRepeatBoard(board);
         break;
       case "quadrant":
         this.renderQuadrant(board);
         break;
+      case "schedule":
+        this.renderHourlySchedule(board);
+        break;
       case "memo":
-        this.renderMemo(board);
+        void this.renderMemo(board);
         break;
       case "month":
-        this.renderMonth(board);
+        this.renderMonthHeatmap(board);
         break;
-      case "schedule":
       case "day":
-        this.renderDays(board, 1);
+        this.renderMultiDayStack(board);
         break;
       case "week":
-        this.renderDays(board, 7);
+        this.renderWeekSingleColumn(board);
+        break;
+      case "stats":
+        renderStatsView(board, this.store, {
+          trendDays: this.statsTrendDays,
+          onChangeTrendDays: (d) => {
+            this.statsTrendDays = d;
+            this.render();
+          },
+        });
         break;
     }
-
-    if (this.selectedId) {
-      const hit = this.store.find(this.selectedId);
-      if (hit) this.buildDetail(body.createDiv("sx-detail"), hit.list, hit.task);
-      else this.selectedId = null;
-    }
-
-    // 连续添加：重绘后把焦点还给同一个清单的输入框
-    if (this.focusList) {
-      const cols = board.querySelectorAll(".sx-col");
-      cols.forEach((c) => {
-        if (c.querySelector(".sx-col-name")?.textContent === this.focusList) {
-          const input = c.querySelector(".sx-quickadd input") as HTMLInputElement | null;
-          if (input) input.focus();
-        }
-      });
-      this.focusList = null;
-    }
   }
+
+  // ---------- 左侧导航栏（含可拖拽排序的「我的清单」） ----------
 
   private buildRail(el: HTMLElement) {
     const logo = el.createDiv("sx-logo");
     setIcon(logo.createSpan("sx-logo-icon"), "calendar-check");
-    logo.createSpan().setText("时序");
+    logo.createSpan("sx-logo-text").setText("时序");
+    const addQuick = logo.createEl("button", { cls: "sx-logo-add", title: "新建事项" });
+    setIcon(addQuick, "plus");
+    addQuick.addEventListener("click", () => {
+      new AddTaskModal(this.app, this.store, {
+        defaultList: this.activeListName || this.lastAddList,
+        onDone: (l) => (this.lastAddList = l),
+      }).open();
+    });
+
     let lastGroup = "";
     for (const s of SECTIONS) {
       if (s.group && s.group !== lastGroup) {
@@ -126,34 +573,158 @@ export class ShixuView extends ItemView {
         el.createDiv("sx-rail-group").setText(s.group);
       }
       const item = el.createDiv("sx-rail-item" + (this.section === s.key ? " is-active" : ""));
-      item.createSpan().setText(s.label);
+      const left = item.createDiv("sx-rail-left");
+      setIcon(left.createSpan("sx-rail-icon"), s.icon);
+      left.createSpan("sx-rail-label").setText(s.label);
       const cnt = this.railCount(s.key);
-      if (cnt !== null) item.createSpan("sx-col-count").setText(String(cnt));
-      item.addEventListener("click", () => {
+      if (cnt !== null && cnt > 0) item.createSpan("sx-rail-badge").setText(String(cnt));
+      item.addEventListener("click", async () => {
+        if (this.pendingMemoFlush) {
+          await this.pendingMemoFlush();
+          this.pendingMemoFlush = null;
+        }
         this.section = s.key;
+        if (s.key === "month") this.needScrollMonthToSelected = true;
+        if (s.key === "week") this.needScrollWeekToToday = true;
+        if (s.key === "schedule") this.needScrollScheduleToNow = true;
         this.render();
       });
     }
-    const spacer = el.createDiv("sx-rail-spacer");
-    void spacer;
-    const add = el.createDiv("sx-rail-item sx-rail-add");
-    add.setText("＋ 新建清单");
-    add.addEventListener("click", () => this.promptNewList());
+
+    // 我的清单（侧边栏直接展示，支持上下拖拽自由调整顺序！）
+    const listGroupHead = el.createDiv("sx-rail-group sx-rail-group-row");
+    listGroupHead.createSpan().setText("我的清单");
+    const addListIcon = listGroupHead.createEl("button", { cls: "sx-rail-plus", title: "新建清单" });
+    setIcon(addListIcon, "plus");
+    addListIcon.addEventListener("click", () => this.promptNewList());
+
+    for (const l of this.store.lists) {
+      const isAct = this.section === "single-list" && this.activeListName === l.name;
+      const item = el.createDiv("sx-rail-item sx-rail-list-item" + (isAct ? " is-active" : ""));
+      item.draggable = true;
+
+      // 侧边栏拖拽重排清单顺序
+      item.addEventListener("dragstart", (ev) => {
+        ev.dataTransfer?.setData("text/shixu-col", l.name);
+        if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
+        item.classList.add("is-dragging");
+      });
+      item.addEventListener("dragend", () => {
+        item.classList.remove("is-dragging");
+        el.querySelectorAll(".is-drop-before, .is-drag-over").forEach((x) => x.classList.remove("is-drop-before", "is-drag-over"));
+      });
+      item.addEventListener("dragover", (ev) => {
+        if (ev.dataTransfer?.types.includes("text/shixu-col")) {
+          ev.preventDefault();
+          item.classList.add("is-drop-before");
+        } else if (ev.dataTransfer?.types.includes("text/shixu-task")) {
+          ev.preventDefault();
+          item.classList.add("is-drag-over");
+        }
+      });
+      item.addEventListener("dragleave", () => {
+        item.classList.remove("is-drop-before");
+        item.classList.remove("is-drag-over");
+      });
+      item.addEventListener("drop", async (ev) => {
+        item.classList.remove("is-drop-before");
+        item.classList.remove("is-drag-over");
+        const fromList = ev.dataTransfer?.getData("text/shixu-col");
+        if (fromList && fromList !== l.name) {
+          ev.preventDefault();
+          await this.store.reorderList(fromList, l.name);
+          return;
+        }
+        const taskId = ev.dataTransfer?.getData("text/shixu-task");
+        if (taskId) {
+          ev.preventDefault();
+          await this.store.moveTask(taskId, l.name);
+          new Notice(`已移动到「${l.name}」`);
+        }
+      });
+
+      const left = item.createDiv("sx-rail-left");
+      const ic = left.createSpan("sx-list-ic sx-list-ic-xs c-" + this.store.colorOf(l.name));
+      setIcon(ic, this.store.iconOf(l.name));
+      ic.title = "图标与主题色";
+      ic.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        new ListAppearanceModal(this.app, this.store, l.name).open();
+      });
+      left.createSpan("sx-rail-label").setText(l.name);
+      const openCnt = l.tasks.filter((t) => t.status === " ").length;
+      if (openCnt > 0) item.createSpan("sx-rail-badge").setText(String(openCnt));
+
+      item.addEventListener("click", async () => {
+        if (this.pendingMemoFlush) {
+          await this.pendingMemoFlush();
+          this.pendingMemoFlush = null;
+        }
+        this.activeListName = l.name;
+        this.section = "single-list";
+        this.render();
+      });
+      item.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        this.openListMenu(ev as MouseEvent, l);
+      });
+    }
   }
 
-  /** 左侧导航的未完成数量（与时光序一致） */
+  private openListMenu(ev: MouseEvent, l: ListInfo) {
+    const menu = new Menu();
+    menu.addItem((m) => m.setTitle("图标与主题色").setIcon("palette").onClick(() => new ListAppearanceModal(this.app, this.store, l.name).open()));
+    menu.addItem((m) => m.setTitle("重命名清单").setIcon("pencil").onClick(() => this.promptRenameList(l.name)));
+    menu.addItem((m) => m.setTitle("上移 / 左移").setIcon("arrow-up").onClick(() => this.store.moveList(l.name, -1)));
+    menu.addItem((m) => m.setTitle("下移 / 右移").setIcon("arrow-down").onClick(() => this.store.moveList(l.name, 1)));
+    menu.addItem((m) => m.setTitle("打开文件").setIcon("file-text").onClick(() => this.openFile(l.path)));
+    menu.addSeparator();
+    menu.addItem((m) =>
+      m.setTitle("删除清单").setIcon("trash-2").onClick(() => {
+        new ConfirmModal(this.app, {
+          title: "删除清单",
+          message: `确定删除清单「${l.name}」及其 ${l.tasks.length} 条事项吗？`,
+          confirmText: "删除",
+          danger: true,
+          onConfirm: async () => {
+            await this.store.deleteList(l.name);
+            if (this.activeListName === l.name) {
+              this.activeListName = null;
+              this.section = "list";
+            }
+            new Notice(`已删除「${l.name}」`);
+          },
+        }).open();
+      })
+    );
+    menu.showAtMouseEvent(ev);
+  }
+
   private railCount(key: Section): number | null {
+    const now = today();
     let n = 0;
     if (key === "list") {
-      for (const l of this.store.lists) walkTasks(l.tasks, (t) => { if (t.status === " ") n++; });
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " ") n++;
       return n;
     }
     if (key === "quadrant") {
-      for (const l of this.store.lists) walkTasks(l.tasks, (t) => { if (t.status === " " && (t.important || t.urgent)) n++; });
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && (t.important || t.urgent)) n++;
+      return n;
+    }
+    if (key === "schedule") {
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && t.due === now && t.time) n++;
+      return n;
+    }
+    if (key === "undated") {
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && !t.due) n++;
+      return n;
+    }
+    if (key === "day") {
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && t.due && t.due <= now) n++;
       return n;
     }
     if (key === "repeat") {
-      for (const l of this.store.lists) walkTasks(l.tasks, (t) => { if (t.status === " " && t.repeat) n++; });
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && t.repeat) n++;
       return n;
     }
     if (key === "memo") {
@@ -162,7 +733,8 @@ export class ShixuView extends ItemView {
     return null;
   }
 
-  /** 当前视图对应的“隐藏已完成”分组：tasks = 清单类视图，plan = 日/周，month = 月历 */
+  // ---------- 视图偏好读取 ----------
+
   private hideKey(): "tasks" | "plan" | "month" {
     if (this.section === "month") return "month";
     if (this.section === "day" || this.section === "week") return "plan";
@@ -174,556 +746,1311 @@ export class ShixuView extends ItemView {
     return !v || v[this.hideKey()] !== false;
   }
 
-  // ---------- 排序 ----------
-  private sortMode(): "smart" | "time" {
-    return this.store.getSettings().sortMode === "time" ? "time" : "smart";
+  private sortMode(): SortMode {
+    const m = this.store.getSettings().sortMode;
+    return m === "time" || m === "manual" ? m : "smart";
   }
+
+  private boardLayout(): BoardLayout {
+    return this.store.getSettings().boardLayout === "kanban" ? "kanban" : "list";
+  }
+
+  private daySpan(): 1 | 3 | 7 {
+    const s = this.store.getSettings().daySpan;
+    return s === 1 || s === 7 ? s : 3;
+  }
+
   private sortRows<T extends { task: TaskNode }>(rows: T[]): T[] {
     return smartSort(rows, this.sortMode());
   }
+
   private sortLabel(): string {
-    return this.sortMode() === "smart" ? "重要优先" : "时间优先";
+    const m = this.sortMode();
+    return m === "smart" ? "重要优先" : m === "time" ? "时间优先" : "手动排序";
   }
 
+  // ---------- 顶部栏 ----------
+
   private buildHeader(el: HTMLElement) {
-    const title = el.createDiv("sx-title");
-    const s = SECTIONS.find((x) => x.key === this.section)!;
-    title.setText(this.section === "memo" ? "备忘录" : `${s.group} · ${s.label}`);
+    const titleWrap = el.createDiv("sx-title-wrap");
+    if (this.section === "single-list" && this.activeListName) {
+      const l = this.store.list(this.activeListName);
+      if (l) {
+        const ic = titleWrap.createSpan("sx-list-ic c-" + this.store.colorOf(l.name));
+        setIcon(ic, this.store.iconOf(l.name));
+        ic.title = "更改图标与主题色";
+        ic.addEventListener("click", () => new ListAppearanceModal(this.app, this.store, l.name).open());
+        titleWrap.createDiv("sx-title").setText(l.name);
+      } else {
+        titleWrap.createDiv("sx-title").setText("清单");
+      }
+    } else {
+      const s = SECTIONS.find((x) => x.key === this.section);
+      titleWrap.createDiv("sx-title").setText(s ? s.label : "时序");
+    }
+
     const nav = el.createDiv("sx-nav");
-    const navBtn = (label: string, fn: () => void) => {
+    const navBtn = (label: string, fn: () => void, titleTip?: string) => {
       const b = nav.createEl("button", { cls: "sx-btn", text: label });
+      if (titleTip) b.title = titleTip;
       b.addEventListener("click", () => {
         fn();
         this.render();
       });
     };
-    if (this.section === "month") {
-      const y = this.monthCursor.getFullYear();
-      const m = this.monthCursor.getMonth();
-      title.setText(`${y}年${m + 1}月`);
-      navBtn("‹", () => (this.monthCursor = new Date(y, m - 1, 1)));
-      navBtn("本月", () => {
-        const d = new Date();
-        this.monthCursor = new Date(d.getFullYear(), d.getMonth(), 1);
-      });
-      navBtn("›", () => (this.monthCursor = new Date(y, m + 1, 1)));
-    }
-    if (this.section === "day" || this.section === "week") {
-      const step = this.section === "day" ? 1 : 7;
-      navBtn("‹", () => (this.planOffset -= step));
-      navBtn(this.section === "day" ? "今天" : "本周", () => (this.planOffset = 0));
-      navBtn("›", () => (this.planOffset += step));
-    }
-    if (this.section === "list" || this.section === "undated" || this.section === "repeat" || this.section === "quadrant") {
-      const sb = nav.createEl("button", { cls: "sx-btn sx-sort", text: "排序：" + this.sortLabel() });
-      sb.title = "点击切换：重要优先 ↔ 时间优先";
-      sb.addEventListener("click", async () => {
-        const st = this.store.getSettings();
-        st.sortMode = this.sortMode() === "smart" ? "time" : "smart";
+
+    if (this.section === "list") {
+      const layout = this.boardLayout();
+      const sw = nav.createEl("button", { cls: "sx-btn", title: "切换专注列表与多列看板" });
+      setIcon(sw.createSpan("sx-btn-ic"), layout === "list" ? "columns" : "list");
+      sw.createSpan().setText(layout === "list" ? "看板" : "列表");
+      sw.addEventListener("click", async () => {
+        this.store.getSettings().boardLayout = layout === "list" ? "kanban" : "list";
         await this.saveSettings();
         this.render();
       });
-      const search = el.createEl("input", { cls: "sx-search", type: "search", placeholder: "搜索事项" });
-      search.value = this.query;
-      search.addEventListener("input", () => {
-        this.query = search.value.trim();
-        const board = this.contentEl.querySelector(".sx-board") as HTMLElement;
-        if (board) {
-          board.empty();
-          if (this.section === "list") this.renderBoard(board);
-          else if (this.section === "undated") this.renderBoard(board);
-          else if (this.section === "repeat") this.renderBoard(board, (t) => !!t.repeat, true);
-          else this.renderQuadrant(board);
+    }
+
+    if (this.section === "month") {
+      const y = this.monthCursor.getFullYear();
+      const m = this.monthCursor.getMonth();
+      titleWrap.querySelector(".sx-title")?.setText(`${y}年${m + 1}月`);
+      navBtn("‹", () => {
+        this.monthCursor = new Date(y, m - 1, 1);
+        this.monthSelectedDate = fmtDate(this.monthCursor);
+        this.needScrollMonthToSelected = true;
+      });
+      navBtn("本月", () => {
+        const d = new Date();
+        this.monthCursor = new Date(d.getFullYear(), d.getMonth(), 1);
+        this.monthSelectedDate = today();
+        this.needScrollMonthToSelected = true;
+      });
+      navBtn("›", () => {
+        this.monthCursor = new Date(y, m + 1, 1);
+        this.monthSelectedDate = fmtDate(this.monthCursor);
+        this.needScrollMonthToSelected = true;
+      });
+      const mRep = nav.createEl("button", { cls: "sx-btn", title: "复制本月月报（Markdown）" });
+      setIcon(mRep.createSpan("sx-btn-ic"), "copy");
+      mRep.createSpan().setText("月报");
+      mRep.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(buildMonthlyMarkdownReport(this.store, y, m));
+          new Notice(`${y}年${m + 1}月月报已复制到剪贴板`);
+        } catch {
+          new Notice("已生成月报");
         }
       });
     }
-    if (this.section === "memo") return;
-    const hide = el.createDiv("sx-toggle");
-    const cb = hide.createEl("input", { type: "checkbox" });
-    cb.checked = this.hideDone();
-    cb.addEventListener("change", async () => {
-      const st = this.store.getSettings();
-      st.hideDoneByView = st.hideDoneByView || { tasks: true, plan: true, month: false };
-      st.hideDoneByView[this.hideKey()] = cb.checked;
-      await this.saveSettings();
-      this.render();
-    });
-    hide.createSpan().setText("隐藏已完成");
-  }
 
-  // ---------- 分栏看板 ----------
+    if (this.section === "day") {
+      navBtn("‹", () => (this.planOffset -= 1));
+      navBtn("今天", () => (this.planOffset = 0));
+      navBtn("›", () => (this.planOffset += 1));
 
-  private matches(t: TaskNode): boolean {
-    if (!this.query) return true;
-    const q = this.query.toLowerCase();
-    let hit = t.title.toLowerCase().includes(q) || t.note.some((n) => n.toLowerCase().includes(q));
-    if (!hit) walkTasks(t.children, (c) => (hit = hit || c.title.toLowerCase().includes(q)));
-    return hit;
-  }
-
-  private visible(t: TaskNode, filter?: (t: TaskNode) => boolean): boolean {
-    if (this.hideDone() && t.status !== " ") return false;
-    if (filter && !filter(t) && t.children.length === 0) return false;
-    return this.matches(t);
-  }
-
-  private renderBoard(board: HTMLElement, filter?: (t: TaskNode) => boolean, groupByRepeat = false) {
-    const hideDone = this.hideDone();
-    const groups: { title: string; lists: ListInfo[] }[] = [];
-    if (groupByRepeat) {
-      for (const key of ["每天", "每周", "每月", "自定义"]) {
-        const tasks: TaskNode[] = [];
-        for (const l of this.store.lists) walkTasks(l.tasks, (t) => {
-          if (t.repeat && (!hideDone || t.status === " ")) {
-            const r = humanRepeat(t.repeat);
-            if (key === "自定义" ? !["每天", "每周", "每月"].includes(r) : r === key) tasks.push(t);
-          }
+      const spanWrap = nav.createDiv("sx-seg-group");
+      for (const sp of [1, 3, 7] as const) {
+        const b = spanWrap.createEl("button", {
+          cls: "sx-seg-btn" + (this.daySpan() === sp ? " is-on" : ""),
+          text: sp === 1 ? "仅今天" : `近${sp}天`,
         });
-        groups.push({ title: key, lists: [{ name: key, path: "", tasks }] });
-      }
-    } else {
-      for (const l of this.store.lists) groups.push({ title: l.name, lists: [l] });
-    }
-
-    if (!groupByRepeat && !filter) this.buildAggregate(board);
-
-    for (const g of groups) {
-      const l = g.lists[0];
-      const col = board.createDiv("sx-col");
-      const head = col.createDiv("sx-col-head");
-      const dot = head.createSpan("sx-dot c-" + this.store.colorOf(l.name));
-      void dot;
-      head.createSpan("sx-col-name").setText(g.title);
-      const count = l.tasks.filter((t) => t.status === " ").length;
-      head.createSpan("sx-col-count").setText(String(count));
-      if (!groupByRepeat) {
-        const more = head.createSpan("sx-col-more");
-        setIcon(more, "ellipsis");
-        more.addEventListener("click", (ev) => {
-          const menu = new Menu();
-          menu.addItem((m) => m.setTitle("重命名清单").onClick(() => this.promptRenameList(l.name)));
-          menu.addItem((m) => m.setTitle("清单颜色").onClick(() => this.showColorPicker(ev as MouseEvent, l.name)));
-          menu.addItem((m) => m.setTitle("左移").onClick(() => this.store.moveList(l.name, -1)));
-          menu.addItem((m) => m.setTitle("右移").onClick(() => this.store.moveList(l.name, 1)));
-          menu.addItem((m) => m.setTitle("打开文件").onClick(() => this.openFile(l.path)));
-          menu.addItem((m) => m.setTitle("删除清单").onClick(async () => {
-            if (!window.confirm(`确定删除清单「${l.name}」及其 ${l.tasks.length} 条事项？`)) return;
-            const f = this.app.vault.getAbstractFileByPath(l.path);
-            if (f) await this.app.vault.delete(f as any);
-            await this.store.load();
-            this.store.trigger("update");
-          }));
-          menu.showAtMouseEvent(ev as MouseEvent);
+        b.addEventListener("click", async () => {
+          this.store.getSettings().daySpan = sp;
+          await this.saveSettings();
+          this.render();
         });
       }
-      const listEl = col.createDiv("sx-col-body");
-      let any = false;
-      const ordered = this.sortRows(l.tasks.map((task) => ({ task }))).map((r) => r.task);
-      for (const t of ordered) {
-        if (this.visible(t, filter)) {
-          any = true;
-          this.buildTask(listEl, l, t);
+
+      const repBtn = nav.createEl("button", { cls: "sx-btn", title: "复制今日日报" });
+      setIcon(repBtn.createSpan("sx-btn-ic"), "copy");
+      repBtn.createSpan().setText("日报");
+      repBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store));
+          new Notice("今日日报已复制到剪贴板");
+        } catch {
+          new Notice("已生成日报");
         }
-      }
-      if (!any) listEl.createDiv("sx-empty").setText(this.query ? "无匹配事项" : "暂无事项");
-      if (!groupByRepeat) this.buildQuickAdd(col, l.name);
+      });
     }
-    if (groupByRepeat) return;
-    const addCol = board.createDiv("sx-col sx-col-add");
-    addCol.setText("＋ 清单");
-    addCol.addEventListener("click", () => this.promptNewList());
+
+    if (this.section === "week") {
+      navBtn("‹", () => (this.planOffset -= 7));
+      navBtn("本周", () => (this.planOffset = 0));
+      navBtn("›", () => (this.planOffset += 7));
+    }
+
+    if (this.section === "schedule") {
+      navBtn("‹", () => (this.scheduleOffset -= 1));
+      navBtn("今天", () => (this.scheduleOffset = 0));
+      navBtn("›", () => (this.scheduleOffset += 1));
+    }
+
+    const isTaskView = this.section !== "memo" && this.section !== "stats";
+
+    if (isTaskView) {
+      if (this.section !== "schedule") {
+        const sb = nav.createEl("button", { cls: "sx-btn sx-sort" });
+        setIcon(sb.createSpan("sx-btn-ic"), "arrow-up-down");
+        sb.createSpan().setText(this.sortLabel());
+        sb.addEventListener("click", async () => {
+          const st = this.store.getSettings();
+          const cur = this.sortMode();
+          st.sortMode = cur === "smart" ? "time" : cur === "time" ? "manual" : "smart";
+          await this.saveSettings();
+          this.render();
+        });
+      }
+
+      if (this.section !== "month" && this.section !== "schedule") {
+        const batchBtn = nav.createEl("button", { cls: "sx-btn" + (this.batchMode ? " is-active-btn" : "") });
+        setIcon(batchBtn.createSpan("sx-btn-ic"), "check-square");
+        batchBtn.createSpan().setText(this.batchMode ? "退出批量" : "批量");
+        batchBtn.addEventListener("click", () => {
+          this.batchMode = !this.batchMode;
+          this.batchIds.clear();
+          this.render();
+        });
+      }
+
+      if (this.store.canUndo) {
+        const undoBtn = nav.createEl("button", { cls: "sx-btn sx-undo-btn", title: this.store.lastUndoLabel });
+        setIcon(undoBtn.createSpan("sx-btn-ic"), "undo-2");
+        undoBtn.createSpan().setText("撤销");
+        undoBtn.addEventListener("click", () => void this.doUndo());
+      }
+    }
+
+    const right = el.createDiv("sx-header-right");
+
+    if (isTaskView) {
+      this.buildSearchBox(right, this.query, (val) => {
+        this.query = val;
+        const board = this.contentEl.querySelector(".sx-board") as HTMLElement | null;
+        if (board) this.renderCurrentBoard(board);
+      });
+
+      if (this.section === "month") {
+        const onlyDone = right.createEl("label", { cls: "sx-toggle" });
+        const cb = onlyDone.createEl("input", { type: "checkbox" });
+        cb.checked = this.monthOnlyDone;
+        cb.addEventListener("change", () => {
+          this.monthOnlyDone = cb.checked;
+          this.render();
+        });
+        onlyDone.createSpan().setText("仅已完成");
+      } else {
+        const hide = right.createEl("label", { cls: "sx-toggle" });
+        const cb = hide.createEl("input", { type: "checkbox" });
+        cb.checked = this.hideDone();
+        cb.addEventListener("change", async () => {
+          const st = this.store.getSettings();
+          st.hideDoneByView = st.hideDoneByView || { tasks: true, plan: true, month: false };
+          st.hideDoneByView[this.hideKey()] = cb.checked;
+          await this.saveSettings();
+          this.render();
+        });
+        hide.createSpan().setText("隐藏已完成");
+      }
+
+      const hdrAdd = right.createEl("button", { cls: "sx-header-add", title: "新建事项 (N)" });
+      setIcon(hdrAdd, "plus");
+      hdrAdd.addEventListener("click", () => this.openContextAddModal());
+    } else if (this.section === "memo") {
+      this.buildSearchBox(right, this.memoQuery, (val) => {
+        this.memoQuery = val;
+        const board = this.contentEl.querySelector(".sx-board") as HTMLElement | null;
+        if (board) void this.renderMemo(board);
+      });
+    }
   }
 
-  /** 「全部」汇总列：所有清单的事项按清单颜色区分，待办优先、按日期排序 */
-  private buildAggregate(board: HTMLElement) {
-    const hideDone = this.hideDone();
-    const items: { list: ListInfo; task: TaskNode }[] = [];
-    for (const l of this.store.lists) {
-      for (const t of l.tasks) {
-        if (hideDone && t.status !== " ") continue;
-        if (!this.matches(t)) continue;
-        items.push({ list: l, task: t });
-      }
-    }
-    const sortedAll = this.sortRows(items);
-    items.length = 0;
-    items.push(...sortedAll);
-    const col = board.createDiv("sx-col sx-col-all");
-    const head = col.createDiv("sx-col-head");
-    head.createSpan("sx-col-name").setText("全部");
-    let openTotal = 0;
-    for (const l of this.store.lists) walkTasks(l.tasks, (t) => { if (t.status === " " && this.matches(t)) openTotal++; });
-    head.createSpan("sx-col-count").setText(String(openTotal));
-    const body = col.createDiv("sx-col-body");
-    if (!items.length) body.createDiv("sx-empty").setText(this.query ? "无匹配事项" : "暂无事项");
-    for (const it of items) this.buildTask(body, it.list, it.task);
-  }
+  private buildSearchBox(parent: HTMLElement, initial: string, onChange: (v: string) => void) {
+    const wrap = parent.createDiv("sx-search-wrap");
+    setIcon(wrap.createSpan("sx-search-ic"), "search");
+    const input = wrap.createEl("input", { cls: "sx-search", type: "text", placeholder: "" });
+    input.value = initial;
+    const clearBtn = wrap.createEl("button", { cls: "sx-search-clear", text: "×", title: "清空" });
+    clearBtn.style.display = initial ? "flex" : "none";
 
-  private buildQuickAdd(col: HTMLElement, listName: string) {
-    const wrap = col.createDiv("sx-quickadd");
-    const input = wrap.createEl("input", { type: "text", placeholder: "输入事项，回车添加（支持：明天 / 周五 / 每月 / 重要）" });
-    input.addEventListener("keydown", async (ev) => {
-      if ((ev as KeyboardEvent).key === "Enter") {
-        const v = input.value.trim();
-        if (!v) return;
-        this.focusList = listName;
-        await this.store.addTask(listName, v);
-        input.value = "";
+    input.addEventListener("input", () => {
+      const v = input.value.trim();
+      clearBtn.style.display = v ? "flex" : "none";
+      onChange(v);
+    });
+    clearBtn.addEventListener("click", () => {
+      input.value = "";
+      clearBtn.style.display = "none";
+      onChange("");
+      input.focus();
+    });
+    wrap.addEventListener("mousedown", (ev) => {
+      if (ev.target === wrap) {
+        ev.preventDefault();
+        input.focus();
       }
     });
   }
 
-  private buildTask(parent: HTMLElement, list: ListInfo, t: TaskNode, depth = 0) {
-    const pr = (t.important ? 2 : 0) + (t.urgent ? 1 : 0);
-    const row = parent.createDiv("sx-task" + (t.status !== " " ? " is-done" : "") + (pr ? ` sx-p${pr}` : "") + (t.id === this.selectedId ? " is-selected" : ""));
-    row.dataset.id = t.id;
-    const line = row.createDiv("sx-task-line");
-    line.style.paddingLeft = `${depth * 18}px`;
-
-    const circle = line.createEl("button", { cls: "sx-circle c-" + this.store.colorOf(list.name) });
-    circle.setText(t.status === "x" ? "✓" : t.status === "-" ? "✕" : "");
-    circle.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      this.store.toggle(t.id);
-    });
-    circle.addEventListener("contextmenu", (ev) => {
-      ev.preventDefault();
-      this.taskMenu(ev as MouseEvent, t, list);
-    });
-
-    const text = line.createDiv("sx-task-text");
-    const title = text.createDiv("sx-task-title");
-    title.createSpan("sx-title-text").setText(t.title);
-    if (t.children.length) {
-      const prog = title.createSpan("sx-task-prog");
-      const done = t.children.filter((c) => c.status !== " ").length;
-      prog.setText(`${done}/${t.children.length}`);
-    }
-    if (t.status === " ") {
-      const meta = text.createDiv("sx-task-meta");
-      const od = t.postponed || overdueDays(t.due);
-      const parts: string[] = [];
-      if (t.due) parts.push(humanDate(t.due) + (od > 0 ? ` 已顺延${od}天` : "") + (t.time ? ` ${t.time}` : ""));
-      if (t.repeat) parts.push("🔁 " + humanRepeat(t.repeat));
-      meta.setText(parts.join("  "));
-    } else {
-      const meta = text.createDiv("sx-task-meta");
-      const d = parseDate(t.completedAt);
-      const wd = d ? " " + WEEKDAYS[d.getDay()] : "";
-      meta.setText((t.status === "x" ? "完成 " : "失败 ") + (t.completedAt ? `${t.completedAt}${wd}` : ""));
-    }
-    if (t.note.length) text.createDiv("sx-task-note").setText(t.note.join(" "));
-
-    // 折叠箭头固定在行尾（有子任务时始终显示）
-    if (t.children.length) {
-      const open = this.expanded.has(t.id);
-      const chev = line.createEl("button", { cls: "sx-chevron" + (open ? " is-open" : "") });
-      setIcon(chev, open ? "chevron-down" : "chevron-right");
-      chev.title = open ? "折叠子任务" : "展开子任务";
-      chev.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (this.expanded.has(t.id)) this.expanded.delete(t.id);
-        else this.expanded.add(t.id);
+  private buildFilterBar(el: HTMLElement) {
+    for (const f of QUICK_FILTERS) {
+      const pill = el.createEl("button", {
+        cls: "sx-filter-pill" + (this.quickFilter === f.key && !this.activeTag ? " is-active" : ""),
+        text: f.label,
+      });
+      pill.addEventListener("click", () => {
+        this.quickFilter = f.key;
+        this.activeTag = null;
         this.render();
       });
     }
 
-    line.addEventListener("click", () => {
-      this.selectedId = t.id;
-      this.render();
-    });
-    if (this.expanded.has(t.id)) {
-      const hideDone = this.hideDone();
-      for (const c of t.children) if (!hideDone || c.status === " ") this.buildTask(row, list, c, depth + 1);
-    }
-  }
-
-  private taskMenu(ev: MouseEvent, t: TaskNode, list: ListInfo) {
-    const menu = new Menu();
-    menu.addItem((m) => m.setTitle(t.status === " " ? "完成" : "重新打开").onClick(() => this.store.toggle(t.id)));
-    if (t.status === " ") menu.addItem((m) => m.setTitle("标记失败").onClick(() => this.store.toggle(t.id, true)));
-    menu.addItem((m) => m.setTitle("顺延到今天").onClick(() => this.store.postpone(t.id, today())));
-    menu.addItem((m) => m.setTitle("顺延到明天").onClick(() => this.store.postpone(t.id, fmtDate(addDays(parseDate(today())!, 1)))));
-    menu.addItem((m) => m.setTitle("顺延一周").onClick(() => this.store.postpone(t.id, fmtDate(addDays(parseDate(today())!, 7)))));
-    const others = this.store.lists.filter((l) => l.name !== list.name);
-    if (others.length) {
-      menu.addItem((m) => {
-        m.setTitle("移动到清单");
-        const sub = (m as any).setSubmenu();
-        for (const l of others) sub.addItem((s: any) => s.setTitle(l.name).onClick(() => this.store.moveTask(t.id, l.name)));
-      });    }
-    menu.addItem((m) => m.setTitle("编辑").onClick(() => {
-      this.selectedId = t.id;
-      this.render();
-    }));
-    menu.addItem((m) => m.setTitle("删除").onClick(async () => {
-      await this.store.remove(t.id);
-      if (this.selectedId === t.id) this.selectedId = null;
-      new Notice("已删除");
-    }));
-    menu.showAtMouseEvent(ev);
-  }
-
-  // ---------- 日程 / 规划：按天分卡片 ----------
-
-  private renderDays(board: HTMLElement, days: number) {
-    const start = addDays(parseDate(today())!, this.planOffset);
-    if (days === 7) start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-    const hideDone = this.hideDone();
-    if (days === 7) board.addClass("sx-week");
-    for (let i = 0; i < days; i++) {
-      const d = fmtDate(addDays(start, i));
-      const isToday = d === today();
-      const col = board.createDiv("sx-col sx-day" + (days === 1 ? " sx-day-single" : "") + (isToday ? " is-today" : ""));
-      const head = col.createDiv("sx-col-head");
-      const dateObj = parseDate(d)!;
-      const md = `${dateObj.getMonth() + 1}月${dateObj.getDate()}日`;
-      head.createSpan("sx-col-name").setText(days === 1 ? `${isToday ? "今天 · " : ""}${md} ${WEEKDAYS[dateObj.getDay()]}` : `${d.slice(5)} ${WEEKDAYS[dateObj.getDay()]}`);
-      const cnt = head.createSpan("sx-col-count");
-      void cnt;
-      const body = col.createDiv("sx-col-body");
-      let any = false;
-      const rows: { list: ListInfo; task: TaskNode }[] = [];
-      for (const l of this.store.lists) {
-        walkTasks(l.tasks, (t) => {
-          if (hideDone && t.status !== " ") return;
-          // 当天（含已完成）；今天及以前的未完成事项顺延显示在“今天”
-          if (t.due === d) rows.push({ list: l, task: t });
-          else if (isToday && t.due && t.due < d && t.status === " ") rows.push({ list: l, task: t });
+    const tags = this.store.allTags().slice(0, 8);
+    if (tags.length) {
+      el.createSpan("sx-filter-sep");
+      for (const item of tags) {
+        const pill = el.createEl("button", {
+          cls: "sx-filter-pill sx-filter-tag" + (this.activeTag === item.tag ? " is-active" : ""),
+          text: `#${item.tag}`,
+        });
+        pill.addEventListener("click", () => {
+          this.activeTag = this.activeTag === item.tag ? null : item.tag;
+          this.render();
         });
       }
-      const sortedDay = this.sortRows(rows);
-      rows.length = 0;
-      rows.push(...sortedDay);
-      for (const r of rows) {
-        any = true;
-        this.buildTask(body, r.list, r.task);
+    }
+  }
+
+  /** 四象限专属多维筛选条：按清单、日期范围、是否指定日期、具体某一天 */
+  private buildQuadFilterBar(el: HTMLElement) {
+    // 1. 清单下拉筛选
+    const sel = el.createEl("select", { cls: "sx-quad-filter-sel" });
+    sel.createEl("option", { value: "", text: "全部清单" });
+    for (const l of this.store.lists) {
+      sel.createEl("option", { value: l.name, text: l.name });
+    }
+    sel.value = this.quadListFilter && this.store.list(this.quadListFilter) ? this.quadListFilter : "";
+    sel.addEventListener("change", () => {
+      this.quadListFilter = sel.value;
+      this.render();
+    });
+
+    el.createSpan("sx-filter-sep");
+
+    // 2. 日期与排期状态胶囊
+    const dateOpts: { key: typeof this.quadDateFilter; label: string }[] = [
+      { key: "all", label: "全部" },
+      { key: "today", label: "今天" },
+      { key: "week", label: "本周" },
+      { key: "month", label: "本月" },
+      { key: "overdue", label: "已顺延" },
+      { key: "dated", label: "有日期" },
+      { key: "undated", label: "无日期" },
+    ];
+    for (const o of dateOpts) {
+      const p = el.createEl("button", {
+        cls: "sx-filter-pill" + (this.quadDateFilter === o.key ? " is-active" : ""),
+        text: o.label,
+      });
+      p.addEventListener("click", () => {
+        this.quadDateFilter = o.key;
+        this.quadCustomDate = "";
+        this.render();
+      });
+    }
+
+    el.createSpan("sx-filter-sep");
+
+    // 3. 指定具体日期选择器
+    const dateInp = el.createEl("input", {
+      cls: "sx-quad-date-input" + (this.quadDateFilter === "custom" ? " is-active" : ""),
+      type: "date",
+      value: this.quadCustomDate,
+      title: "按指定日期筛选",
+    });
+    dateInp.addEventListener("change", () => {
+      if (dateInp.value) {
+        this.quadCustomDate = dateInp.value;
+        this.quadDateFilter = "custom";
+      } else {
+        this.quadCustomDate = "";
+        this.quadDateFilter = "all";
       }
-      if (!any) body.createDiv("sx-empty").setText("暂无事项");
-      this.buildAddBar(col, { date: d });
+      this.render();
+    });
+
+    // 有任意筛选条件时展示一键重置 + 命中总数
+    if (this.quadListFilter || this.quadDateFilter !== "all" || this.activeTag) {
+      const reset = el.createEl("button", { cls: "sx-filter-pill sx-filter-reset", text: "重置" });
+      reset.addEventListener("click", () => {
+        this.quadListFilter = "";
+        this.quadDateFilter = "all";
+        this.quadCustomDate = "";
+        this.activeTag = null;
+        this.render();
+      });
+      const hideDone = !this.query && this.hideDone();
+      let matched = 0;
+      for (const l of this.store.lists) {
+        if (this.quadListFilter && l.name !== this.quadListFilter) continue;
+        for (const t of l.tasks) {
+          if ((!hideDone || t.status === " ") && this.matchesQuadDateFilter(t) && this.matchesQuery(t, l.name)) matched++;
+        }
+      }
+      el.createSpan("sx-quad-match-cnt").setText(`共 ${matched} 项`);
     }
   }
 
-  /** 解析“清单名: 标题 …”后添加；未写清单名则加到指定（或第一个）清单 */
-  private async smartAdd(raw: string, dateStr?: string, listName?: string, flags?: { important?: boolean; urgent?: boolean }) {
-    let target = listName || this.store.lists[0]?.name || "全部";
-    let text = raw;
-    const mm = /^([^:：]{1,20})[:：]\s*(.+)$/.exec(raw);
-    if (mm && this.store.list(mm[1])) {
-      target = mm[1];
-      text = mm[2];
+  private matchesQuadDateFilter(t: TaskNode): boolean {
+    if (this.quadDateFilter === "all") return true;
+    const now = today();
+    const nowObj = parseDate(now)!;
+    switch (this.quadDateFilter) {
+      case "today":
+        return !!(t.due && (t.due === now || (t.due < now && t.status === " ")));
+      case "week": {
+        const mon = fmtDate(addDays(nowObj, -((nowObj.getDay() + 6) % 7)));
+        const sun = fmtDate(addDays(parseDate(mon)!, 6));
+        return !!(t.due && ((t.due >= mon && t.due <= sun) || (t.due < mon && t.status === " ")));
+      }
+      case "month": {
+        const prefix = now.slice(0, 7) + "-";
+        return !!(t.due && t.due.startsWith(prefix));
+      }
+      case "overdue":
+        return t.status === " " && (t.postponed > 0 || overdueDays(t.due, now) > 0);
+      case "dated":
+        return !!t.due;
+      case "undated":
+        return !t.due;
+      case "custom":
+        return !!this.quadCustomDate && t.due === this.quadCustomDate;
+      default:
+        return true;
     }
-    const extra = [dateStr || "", flags?.important ? "重要" : "", flags?.urgent ? "紧急" : ""].filter(Boolean).join(" ");
-    await this.store.addTask(target, extra ? `${text} ${extra}` : text);
   }
 
-  /**
-   * 统一的快速添加条：[清单选择] [标题输入]。
-   * 日/周/四象限/月历等任何位置新增的事项，都能在添加前直接选清单；写“清单名: 标题”亦可覆盖。
-   */
-  private lastAddList: string | null = null;
-  private buildAddBar(parent: HTMLElement, opts: { date?: string; flags?: { important?: boolean; urgent?: boolean }; placeholder?: string; onAdded?: () => void } = {}) {
-    const bar = parent.createDiv("sx-addbar");
-    const sel = bar.createEl("select", { cls: "sx-addbar-list" });
-    for (const l of this.store.lists) sel.createEl("option", { value: l.name, text: l.name });
-    const preferred = this.lastAddList && this.store.list(this.lastAddList) ? this.lastAddList : this.store.lists[0]?.name;
-    if (preferred) sel.value = preferred;
-    const input = bar.createEl("input", { type: "text", placeholder: opts.placeholder || "添加事项，回车保存" });
-    const submit = async () => {
-      const v = input.value.trim();
-      if (!v) return;
-      this.lastAddList = sel.value;
-      await this.smartAdd(v, opts.date, sel.value, opts.flags);
-      input.value = "";
-      opts.onAdded?.();
-      input.focus();
+  private buildActiveFilterBanner(el: HTMLElement) {
+    if (this.activeTag) {
+      const p = el.createEl("button", { cls: "sx-filter-pill sx-filter-tag is-active", text: `#${this.activeTag} ×` });
+      p.addEventListener("click", () => {
+        this.activeTag = null;
+        this.render();
+      });
+    }
+    if (this.query) {
+      const p = el.createEl("button", { cls: "sx-filter-pill is-active", text: `「${this.query}」 ×` });
+      p.addEventListener("click", () => {
+        this.query = "";
+        this.render();
+      });
+    }
+  }
+
+  private syncBatchDom() {
+    this.contentEl.querySelectorAll<HTMLElement>(".sx-task[data-id]").forEach((el) => {
+      const id = el.dataset.id || "";
+      const on = this.batchIds.has(id);
+      el.classList.toggle("is-selected", on);
+      const cb = el.querySelector<HTMLInputElement>(".sx-batch-chk");
+      if (cb) cb.checked = on;
+    });
+    const bar = this.contentEl.querySelector(".sx-batchbar") as HTMLElement | null;
+    if (bar) {
+      bar.empty();
+      this.buildBatchBar(bar);
+    }
+  }
+
+  private buildBatchBar(el: HTMLElement) {
+    const ids = [...this.batchIds];
+    el.createSpan("sx-batch-count").setText(`已选择 ${ids.length} 项`);
+
+    const acts = el.createDiv("sx-batch-acts");
+    const run = async (fn: () => Promise<number>, msg: (n: number) => string) => {
+      if (!ids.length) return;
+      const n = await fn();
+      this.batchIds.clear();
+      this.batchMode = false;
+      if (n > 0) new Notice(msg(n));
     };
-    input.addEventListener("keydown", (ev) => {
-      const k = (ev as KeyboardEvent).key;
-      if (k === "Enter") submit();
-      if (k === "Escape") input.blur();
+
+    acts.createEl("button", { cls: "sx-btn-primary sx-btn-xs", text: "完成" }).addEventListener("click", () =>
+      void run(() => this.store.batchComplete(ids), (n) => `已完成 ${n} 条事项`)
+    );
+    acts.createEl("button", { cls: "sx-btn sx-btn-xs", text: "今天" }).addEventListener("click", () =>
+      void run(() => this.store.batchPostpone(ids, today()), (n) => `已将 ${n} 条改期到今天`)
+    );
+    acts.createEl("button", { cls: "sx-btn sx-btn-xs", text: "明天" }).addEventListener("click", () =>
+      void run(() => this.store.batchPostpone(ids, fmtDate(addDays(parseDate(today())!, 1))), (n) => `已将 ${n} 条改期到明天`)
+    );
+
+    const moveSel = acts.createEl("select", { cls: "sx-btn sx-btn-xs" });
+    moveSel.createEl("option", { value: "", text: "移动到…" });
+    for (const l of this.store.lists) moveSel.createEl("option", { value: l.name, text: l.name });
+    moveSel.addEventListener("change", () => {
+      if (!moveSel.value) return;
+      const target = moveSel.value;
+      void run(() => this.store.batchMove(ids, target), (n) => `已移动 ${n} 条到「${target}」`);
     });
-    bar.addEventListener("mousedown", (ev) => {
-      // 点击条子空白处也能聚焦输入
-      if (ev.target === bar) input.focus();
-    });
-    return { input, sel };
+
+    acts.createEl("button", { cls: "sx-btn sx-btn-xs sx-btn-danger", text: "删除" }).addEventListener("click", () =>
+      void run(() => this.store.batchDelete(ids), (n) => `已删除 ${n} 条事项`)
+    );
   }
 
-  // ---------- 四象限 ----------
+  // ---------- 过滤逻辑 ----------
+
+  private matchesQuery(t: TaskNode, listName?: string): boolean {
+    if (this.activeTag && !(t.tags || []).includes(this.activeTag)) return false;
+    if (!this.query) return true;
+    const q = this.query.toLowerCase();
+    if (listName && listName.toLowerCase().includes(q)) return true;
+    if (t.title.toLowerCase().includes(q)) return true;
+    if ((t.tags || []).some((tag) => ("#" + tag).toLowerCase().includes(q))) return true;
+    if (t.note.some((n) => n.toLowerCase().includes(q))) return true;
+    return t.children.some((c) => this.matchesQuery(c, listName));
+  }
+
+  private matchesQuickFilter(t: TaskNode): boolean {
+    if ((this.section !== "list" && this.section !== "single-list") || this.quickFilter === "all") return true;
+    const now = today();
+    switch (this.quickFilter) {
+      case "important":
+        return t.important;
+      case "urgent":
+        return t.urgent;
+      case "today":
+        return t.due === now;
+      case "overdue":
+        return (t.postponed > 0 || overdueDays(t.due, now) > 0) && t.status === " ";
+      case "repeat":
+        return !!t.repeat;
+      default:
+        return true;
+    }
+  }
+
+  private visibleInBoard(t: TaskNode, listName?: string): boolean {
+    if (!this.query && this.hideDone() && t.status !== " ") return false;
+    if (!this.matchesQuickFilter(t)) return false;
+    return this.matchesQuery(t, listName);
+  }
+
+  // ---------- 1.「全部」：专注列表模式（默认） & 多列看板模式 ----------
+
+  private renderFocusedAllList(board: HTMLElement) {
+    board.classList.add("sx-single-col-board");
+    const wrap = board.createDiv("sx-stream-wrap");
+    wrap.dataset.scrollKey = "all:list";
+
+    for (const l of this.store.lists) {
+      const ordered = this.sortRows(l.tasks.map((task) => ({ list: l, task }))).filter((r) => this.visibleInBoard(r.task, l.name));
+      const openCount = ordered.filter((r) => r.task.status === " ").length;
+      if ((this.query || this.activeTag || this.quickFilter !== "all") && !ordered.length) continue;
+
+      const sec = wrap.createDiv("sx-list-section");
+      sec.dataset.list = l.name;
+      this.bindListDropTarget(sec, l.name);
+
+      const collapsed = this.collapsedGroups.has(`all:${l.name}`);
+      const head = sec.createDiv("sx-list-sec-head");
+      const chev = head.createSpan("sx-agenda-chev");
+      setIcon(chev, collapsed ? "chevron-right" : "chevron-down");
+
+      const ic = head.createSpan("sx-list-ic c-" + this.store.colorOf(l.name));
+      setIcon(ic, this.store.iconOf(l.name));
+      ic.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        new ListAppearanceModal(this.app, this.store, l.name).open();
+      });
+
+      head.createSpan("sx-col-name").setText(l.name);
+      head.createSpan("sx-col-count").setText(String(openCount));
+
+      const addSecBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: `在「${l.name}」新建事项` });
+      setIcon(addSecBtn, "plus");
+      addSecBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.openContextAddModal({ defaultList: l.name });
+      });
+
+      const more = head.createSpan("sx-col-more");
+      setIcon(more, "ellipsis");
+      more.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.openListMenu(ev as MouseEvent, l);
+      });
+
+      head.addEventListener("click", () => {
+        if (this.collapsedGroups.has(`all:${l.name}`)) this.collapsedGroups.delete(`all:${l.name}`);
+        else this.collapsedGroups.add(`all:${l.name}`);
+        this.render();
+      });
+
+      if (!collapsed) {
+        const body = sec.createDiv("sx-list-sec-body");
+        this.renderTaskGroup(body, ordered, `all:${l.name}`, l.name);
+      }
+    }
+  }
+
+  private renderSingleList(board: HTMLElement) {
+    board.classList.add("sx-single-col-board");
+    const l = (this.activeListName && this.store.list(this.activeListName)) || this.store.lists[0];
+    if (!l) return;
+    this.activeListName = l.name;
+
+    const wrap = board.createDiv("sx-stream-wrap");
+    wrap.dataset.scrollKey = `single:${l.name}`;
+
+    const card = wrap.createDiv("sx-list-section");
+    card.dataset.list = l.name;
+
+    const ordered = this.sortRows(l.tasks.map((task) => ({ list: l, task }))).filter((r) => this.visibleInBoard(r.task, l.name));
+    const body = card.createDiv("sx-list-sec-body");
+    this.renderTaskGroup(body, ordered, `single:${l.name}`, l.name);
+  }
+
+  private renderKanbanBoard(board: HTMLElement) {
+    // 汇总列
+    const allItems: { list: ListInfo; task: TaskNode }[] = [];
+    for (const l of this.store.lists) {
+      for (const t of l.tasks) {
+        if (this.visibleInBoard(t)) allItems.push({ list: l, task: t });
+      }
+    }
+    const sortedAll = this.sortRows(allItems);
+    const allCol = board.createDiv("sx-col sx-col-all");
+    const allHead = allCol.createDiv("sx-col-head");
+    setIcon(allHead.createSpan("sx-col-head-ic"), "layers");
+    allHead.createSpan("sx-col-name").setText("全部");
+    allHead.createSpan("sx-col-count").setText(String(sortedAll.filter((it) => it.task.status === " ").length));
+    const allBody = allCol.createDiv("sx-col-body");
+    allBody.dataset.scrollKey = "col:__all__";
+    this.renderTaskGroup(allBody, sortedAll, "col:__all__");
+
+    for (const l of this.store.lists) {
+      const col = board.createDiv("sx-col");
+      col.dataset.list = l.name;
+      this.bindListDropTarget(col, l.name);
+
+      const head = col.createDiv("sx-col-head");
+      head.draggable = true;
+      this.bindColumnDrag(head, col, l.name);
+
+      const iconBadge = head.createSpan("sx-list-ic c-" + this.store.colorOf(l.name));
+      setIcon(iconBadge, this.store.iconOf(l.name));
+      iconBadge.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        new ListAppearanceModal(this.app, this.store, l.name).open();
+      });
+
+      head.createSpan("sx-col-name").setText(l.name);
+      const ordered = this.sortRows(l.tasks.map((task) => ({ list: l, task }))).filter((r) => this.visibleInBoard(r.task));
+      head.createSpan("sx-col-count").setText(String(ordered.filter((r) => r.task.status === " ").length));
+
+      const addColBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: `在「${l.name}」新建事项` });
+      setIcon(addColBtn, "plus");
+      addColBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.openContextAddModal({ defaultList: l.name });
+      });
+
+      const more = head.createSpan("sx-col-more");
+      setIcon(more, "ellipsis");
+      more.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.openListMenu(ev as MouseEvent, l);
+      });
+
+      const listEl = col.createDiv("sx-col-body");
+      listEl.dataset.scrollKey = `col:${l.name}`;
+      this.renderTaskGroup(listEl, ordered, `col:${l.name}`, l.name);
+    }
+
+    const addCol = board.createDiv("sx-col sx-col-add");
+    setIcon(addCol.createSpan("sx-add-ic"), "plus");
+    addCol.createSpan().setText("新建清单");
+    addCol.addEventListener("click", () => this.promptNewList());
+  }
+
+  // ---------- 2.「待排期（收集箱）」：专门沉淀无日期事项 ----------
+
+  private renderUndatedInbox(board: HTMLElement) {
+    board.classList.add("sx-single-col-board");
+    const hideDone = !this.query && this.hideDone();
+    const wrap = board.createDiv("sx-stream-wrap");
+    wrap.dataset.scrollKey = "undated:main";
+
+    let totalShown = 0;
+    for (const l of this.store.lists) {
+      const rows = this.sortRows(
+        l.tasks
+          .filter((t) => !t.due && (!hideDone || t.status === " ") && this.matchesQuery(t, l.name))
+          .map((task) => ({ list: l, task }))
+      );
+      if (!rows.length) continue;
+      totalShown += rows.length;
+
+      const sec = wrap.createDiv("sx-list-section");
+      const head = sec.createDiv("sx-list-sec-head");
+      const ic = head.createSpan("sx-list-ic c-" + this.store.colorOf(l.name));
+      setIcon(ic, this.store.iconOf(l.name));
+      head.createSpan("sx-col-name").setText(l.name);
+      head.createSpan("sx-col-count").setText(String(rows.filter((r) => r.task.status === " ").length));
+
+      const body = sec.createDiv("sx-list-sec-body");
+      this.renderTaskGroup(body, rows, `undated:${l.name}`, l.name);
+    }
+    if (!totalShown) this.renderEmpty(wrap, "暂无待排期事项");
+  }
+
+  // ---------- 3.「我的一天」：时光序式临近多日层叠聚焦流 ----------
+
+  private renderMultiDayStack(board: HTMLElement) {
+    board.classList.add("sx-single-col-board");
+    const wrap = board.createDiv("sx-stream-wrap");
+    wrap.dataset.scrollKey = "day:stack";
+
+    const todayStr = today();
+    const base = addDays(parseDate(todayStr)!, this.planOffset);
+    const span = this.daySpan();
+    const hideDone = this.hideDone();
+
+    for (let i = 0; i < span; i++) {
+      const dateObj = addDays(base, i);
+      const d = fmtDate(dateObj);
+      const isToday = d === todayStr;
+
+      const allForDay: { list: ListInfo; task: TaskNode }[] = [];
+      for (const l of this.store.lists) {
+        for (const t of l.tasks) {
+          if (!this.matchesQuery(t)) continue;
+          if (t.due === d) allForDay.push({ list: l, task: t });
+          else if (isToday && t.due && t.due < d && t.status === " ") allForDay.push({ list: l, task: t });
+        }
+      }
+
+      const openCount = allForDay.filter((r) => r.task.status === " ").length;
+      const doneCount = allForDay.filter((r) => r.task.status === "x").length;
+      const totalCount = allForDay.length;
+      const visibleRows = this.sortRows(allForDay.filter((r) => !hideDone || r.task.status === " "));
+
+      const card = wrap.createDiv("sx-day-card" + (isToday ? " is-today" : "") + (i === 0 ? " is-primary-day" : ""));
+      this.bindDateDropTarget(card, d);
+
+      const collapsed = i > 0 && this.collapsedGroups.has(`day:${d}`);
+      const head = card.createDiv("sx-day-card-head");
+      if (i > 0) {
+        const chev = head.createSpan("sx-agenda-chev");
+        setIcon(chev, collapsed ? "chevron-right" : "chevron-down");
+        head.style.cursor = "pointer";
+        head.addEventListener("click", () => {
+          if (this.collapsedGroups.has(`day:${d}`)) this.collapsedGroups.delete(`day:${d}`);
+          else this.collapsedGroups.add(`day:${d}`);
+          this.render();
+        });
+      }
+
+      const md = `${dateObj.getMonth() + 1}月${dateObj.getDate()}日`;
+      const rel = d === todayStr ? "今天" : diffDays(todayStr, d) === 1 ? "明天" : diffDays(todayStr, d) === 2 ? "后天" : "";
+      head.createSpan("sx-day-card-title").setText(rel ? `${rel} · ${md} ${WEEKDAYS[dateObj.getDay()]}` : `${md} ${WEEKDAYS[dateObj.getDay()]}`);
+      head.createSpan("sx-col-count").setText(String(openCount));
+      const dayAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: `在 ${d} 新建事项` });
+      setIcon(dayAdd, "plus");
+      dayAdd.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.openContextAddModal({ dateStr: d });
+      });
+
+      if (i === 0 && totalCount > 0) {
+        const pct = Math.round((doneCount / totalCount) * 100);
+        const prog = card.createDiv("sx-day-progress");
+        const bar = prog.createDiv("sx-day-progress-bar");
+        bar.createDiv("sx-day-progress-fill").style.width = `${pct}%`;
+        prog.createSpan("sx-day-progress-text").setText(`${doneCount}/${totalCount} (${pct}%)`);
+      }
+
+      if (!collapsed) {
+        const body = card.createDiv("sx-day-card-body");
+        if (!visibleRows.length) body.createDiv("sx-empty sx-empty-compact").setText("暂无事项");
+        else for (const r of visibleRows) this.buildTask(body, r.list, r.task, 0);
+      }
+    }
+  }
+
+  // ---------- 4.「我的一周」：单列纵向清爽排布（告别 7 竖列大片空白） ----------
+
+  private renderWeekSingleColumn(board: HTMLElement) {
+    board.classList.add("sx-single-col-board");
+    const wrap = board.createDiv("sx-stream-wrap");
+    wrap.dataset.scrollKey = "week:stream";
+
+    const todayStr = today();
+    const base = addDays(parseDate(todayStr)!, this.planOffset);
+    const monday = addDays(base, -((base.getDay() + 6) % 7));
+    const hideDone = this.hideDone();
+
+    for (let i = 0; i < 7; i++) {
+      const dateObj = addDays(monday, i);
+      const d = fmtDate(dateObj);
+      const isToday = d === todayStr;
+
+      const rows: { list: ListInfo; task: TaskNode }[] = [];
+      for (const l of this.store.lists) {
+        for (const t of l.tasks) {
+          if (!this.matchesQuery(t)) continue;
+          if (hideDone && t.status !== " ") continue;
+          if (t.due === d) rows.push({ list: l, task: t });
+          else if (isToday && t.due && t.due < d && t.status === " ") rows.push({ list: l, task: t });
+        }
+      }
+      const sorted = this.sortRows(rows);
+      const openCount = sorted.filter((r) => r.task.status === " ").length;
+
+      const card = wrap.createDiv("sx-day-card" + (isToday ? " is-today" : ""));
+      this.bindDateDropTarget(card, d);
+
+      const head = card.createDiv("sx-day-card-head");
+      const md = `${dateObj.getMonth() + 1}月${dateObj.getDate()}日`;
+      head.createSpan("sx-day-card-title").setText(`${WEEKDAYS[dateObj.getDay()]} · ${md}${isToday ? "（今天）" : ""}`);
+      head.createSpan("sx-col-count").setText(String(openCount));
+      const wkAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: `在 ${d} 新建事项` });
+      setIcon(wkAdd, "plus");
+      wkAdd.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.openContextAddModal({ dateStr: d });
+      });
+
+      const body = card.createDiv("sx-day-card-body");
+      if (!sorted.length) body.createDiv("sx-empty sx-empty-compact").setText("暂无事项");
+      else for (const r of sorted) this.buildTask(body, r.list, r.task, 0);
+    }
+  }
+
+  // ---------- 5.「我的一月」：左侧紧凑绿色完成度热力月历（无农历节气）+ 右侧连续滚动明细流 ----------
+
+  private renderMonthHeatmap(board: HTMLElement) {
+    board.classList.add("sx-month-board");
+    const y = this.monthCursor.getFullYear();
+    const m = this.monthCursor.getMonth();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const offset = (new Date(y, m, 1).getDay() + 6) % 7;
+    const todayStr = today();
+
+    // 确保 monthSelectedDate 落在当前展示的月份内
+    const monthPrefix = `${y}-${pad(m + 1)}-`;
+    if (!this.monthSelectedDate.startsWith(monthPrefix)) {
+      this.monthSelectedDate = todayStr.startsWith(monthPrefix) ? todayStr : `${monthPrefix}01`;
+    }
+
+    // 按日期归集整月任务（完成记录优先归入 completedAt，未完成归入 due）
+    const byDay = new Map<string, { list: ListInfo; task: TaskNode }[]>();
+    const doneCountByDay = new Map<string, number>();
+    const openCountByDay = new Map<string, number>();
+    let monthDoneTotal = 0;
+    let activeDays = 0;
+
+    for (const l of this.store.lists) {
+      for (const t of l.tasks) {
+        if (!this.matchesQuery(t)) continue;
+        const bucketDate = t.status === "x" && t.completedAt ? t.completedAt : t.due;
+        if (!bucketDate || !bucketDate.startsWith(monthPrefix)) continue;
+        if (!byDay.has(bucketDate)) byDay.set(bucketDate, []);
+        byDay.get(bucketDate)!.push({ list: l, task: t });
+        if (t.status === "x") {
+          doneCountByDay.set(bucketDate, (doneCountByDay.get(bucketDate) || 0) + 1);
+          monthDoneTotal++;
+        } else if (t.status === " ") {
+          openCountByDay.set(bucketDate, (openCountByDay.get(bucketDate) || 0) + 1);
+        }
+      }
+    }
+    for (const c of doneCountByDay.values()) if (c > 0) activeDays++;
+
+    const split = board.createDiv("sx-month-split");
+
+    // 左侧：紧凑绿色热力月历面板（不显示农历与节气）
+    const left = split.createDiv("sx-hm-panel");
+    const summary = left.createDiv("sx-hm-summary");
+    summary.createDiv("sx-hm-stat").setText(`本月完成 ${monthDoneTotal} 项`);
+    summary.createDiv("sx-hm-stat-sub").setText(`活跃 ${activeDays} 天`);
+
+    const calGrid = left.createDiv("sx-hm-grid");
+    for (const w of ["一", "二", "三", "四", "五", "六", "日"]) {
+      calGrid.createDiv("sx-hm-wd").setText(w);
+    }
+    for (let i = 0; i < offset; i++) calGrid.createDiv("sx-hm-cell is-blank");
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const ds = `${y}-${pad(m + 1)}-${pad(d)}`;
+      const doneN = doneCountByDay.get(ds) || 0;
+      const openN = openCountByDay.get(ds) || 0;
+      const level = doneN === 0 ? 0 : doneN === 1 ? 1 : doneN === 2 ? 2 : doneN <= 4 ? 3 : 4;
+
+      const cell = calGrid.createDiv(
+        `sx-hm-cell hm-${level}` +
+          (ds === todayStr ? " is-today" : "") +
+          (ds === this.monthSelectedDate ? " is-selected" : "")
+      );
+      cell.title = `${ds}：已完成 ${doneN} 项，待办 ${openN} 项`;
+      this.bindDateDropTarget(cell, ds);
+
+      cell.createSpan("sx-hm-num").setText(String(d));
+      if (openN > 0) cell.createSpan("sx-hm-open-dot");
+
+      cell.addEventListener("click", () => {
+        this.monthSelectedDate = ds;
+        this.needScrollMonthToSelected = true;
+        this.render();
+      });
+    }
+
+    // 热力图例
+    const legend = left.createDiv("sx-hm-legend");
+    legend.createSpan().setText("少");
+    for (let lv = 0; lv <= 4; lv++) legend.createSpan(`sx-hm-leg-box hm-${lv}`);
+    legend.createSpan().setText("多");
+
+    // 右侧：整月连续滚动明细流（选中日居中显示，上边为前一天，下边为后一天）
+    const right = split.createDiv("sx-month-stream");
+    right.dataset.scrollKey = `month-stream:${y}-${m}`;
+
+    const selDateObj = parseDate(this.monthSelectedDate)!;
+    const prevDs = fmtDate(addDays(selDateObj, -1));
+    const nextDs = fmtDate(addDays(selDateObj, 1));
+
+    // 整月按日渲染：包含本月所有有任务的日期 + 选中日及其前后紧邻的两天，保证上下上下文连续完整
+    const renderDates: string[] = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const ds = `${y}-${pad(m + 1)}-${pad(d)}`;
+      if (byDay.has(ds) || ds === this.monthSelectedDate || ds === prevDs || ds === nextDs) {
+        renderDates.push(ds);
+      }
+    }
+
+    for (const ds of renderDates) {
+      const dObj = parseDate(ds)!;
+      const rawRows = byDay.get(ds) || [];
+      const rows = this.sortRows(this.monthOnlyDone ? rawRows.filter((r) => r.task.status === "x") : rawRows);
+      const doneN = rows.filter((r) => r.task.status === "x").length;
+      const openN = rows.filter((r) => r.task.status === " ").length;
+      const isSelected = ds === this.monthSelectedDate;
+
+      const card = right.createDiv("sx-month-day-card" + (isSelected ? " is-active-day" : "") + (ds === todayStr ? " is-today" : ""));
+      card.dataset.date = ds;
+      this.bindDateDropTarget(card, ds);
+
+      const head = card.createDiv("sx-day-card-head");
+      head.createSpan("sx-day-card-title").setText(`${dObj.getMonth() + 1}月${dObj.getDate()}日 ${WEEKDAYS[dObj.getDay()]}${ds === todayStr ? " · 今天" : ""}`);
+      const badgeText = doneN > 0 ? `完成 ${doneN}` + (openN > 0 ? ` · 待办 ${openN}` : "") : openN > 0 ? `待办 ${openN}` : "空闲";
+      head.createSpan("sx-col-count").setText(badgeText);
+      const mAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: `在 ${ds} 新建事项` });
+      setIcon(mAdd, "plus");
+      mAdd.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.openContextAddModal({ dateStr: ds });
+      });
+
+      const body = card.createDiv("sx-day-card-body");
+      if (!rows.length) {
+        body.createDiv("sx-empty sx-empty-compact").setText("当日无事项");
+      } else {
+        for (const r of rows) this.buildTask(body, r.list, r.task, 0);
+      }
+    }
+  }
+
+  // ---------- 6.「日程」方案 B：小时级时间轴视图（07:00–23:00） ----------
+
+  private renderHourlySchedule(board: HTMLElement) {
+    board.classList.add("sx-single-col-board");
+    const wrap = board.createDiv("sx-timeline-wrap");
+    wrap.dataset.scrollKey = "schedule:timeline";
+
+    const todayStr = today();
+    const dateObj = addDays(parseDate(todayStr)!, this.scheduleOffset);
+    const dStr = fmtDate(dateObj);
+    const isToday = dStr === todayStr;
+    const hideDone = this.hideDone();
+
+    const dayHead = wrap.createDiv("sx-timeline-datebar");
+    dayHead.createSpan("sx-timeline-date").setText(`${dStr} ${WEEKDAYS[dateObj.getDay()]}${isToday ? " · 今天" : ""}`);
+
+    const allDayRows: { list: ListInfo; task: TaskNode }[] = [];
+    const byHour = new Map<number, { list: ListInfo; task: TaskNode }[]>();
+
+    for (const l of this.store.lists) {
+      for (const t of l.tasks) {
+        if (hideDone && t.status !== " ") continue;
+        if (!this.matchesQuery(t)) continue;
+        const matchDay = t.due === dStr || (isToday && t.due && t.due < dStr && t.status === " ");
+        if (!matchDay) continue;
+        if (t.time) {
+          const h = Math.max(7, Math.min(23, Number(t.time.split(":")[0]) || 9));
+          if (!byHour.has(h)) byHour.set(h, []);
+          byHour.get(h)!.push({ list: l, task: t });
+        } else {
+          allDayRows.push({ list: l, task: t });
+        }
+      }
+    }
+
+    // 全天 / 未定具体时间区（可拖到下方小时槽位自动设时间）
+    const allDayCard = wrap.createDiv("sx-timeline-allday");
+    const adHead = allDayCard.createDiv("sx-timeline-allday-head");
+    adHead.createSpan().setText("全天 / 未定时间");
+    adHead.createSpan("sx-col-count").setText(String(allDayRows.length));
+    if (allDayRows.length) {
+      const adBody = allDayCard.createDiv("sx-timeline-allday-body");
+      for (const r of this.sortRows(allDayRows)) this.buildTask(adBody, r.list, r.task, 0);
+    }
+
+    // 07:00 - 23:00 小时级时间轴
+    const grid = wrap.createDiv("sx-timeline-grid");
+    const nowHour = new Date().getHours();
+    const nowMin = new Date().getMinutes();
+
+    for (let h = 7; h <= 23; h++) {
+      const hourStr = `${pad(h)}:00`;
+      const row = grid.createDiv("sx-tl-row" + (isToday && h === nowHour ? " is-now-hour" : ""));
+      row.createDiv("sx-tl-label").setText(hourStr);
+
+      const slot = row.createDiv("sx-tl-slot");
+      if (isToday && h === nowHour) {
+        const line = slot.createDiv("sx-tl-nowline");
+        line.style.top = `${Math.round((nowMin / 60) * 100)}%`;
+      }
+
+      // 拖拽任务到该小时槽位 → 自动设为该日期 + HH:00
+      slot.addEventListener("dragover", (ev) => {
+        if (ev.dataTransfer?.types.includes("text/shixu-task")) {
+          ev.preventDefault();
+          slot.classList.add("is-drag-over");
+        }
+      });
+      slot.addEventListener("dragleave", () => slot.classList.remove("is-drag-over"));
+      slot.addEventListener("drop", async (ev) => {
+        slot.classList.remove("is-drag-over");
+        const taskId = ev.dataTransfer?.getData("text/shixu-task");
+        if (taskId) {
+          ev.preventDefault();
+          await this.store.update(taskId, { due: dStr, time: hourStr });
+          new Notice(`已排期至 ${hourStr}`);
+        }
+      });
+
+      // 单击空白槽位直接在该时间点新建日程
+      slot.addEventListener("click", (ev) => {
+        if (ev.target !== slot) return;
+        new AddTaskModal(this.app, this.store, {
+          dateStr: dStr,
+          timeStr: hourStr,
+          defaultList: this.lastAddList,
+          onDone: (ln) => (this.lastAddList = ln),
+        }).open();
+      });
+
+      const items = (byHour.get(h) || []).sort((a, b) => (a.task.time || "").localeCompare(b.task.time || ""));
+      for (const r of items) {
+        const block = slot.createDiv(
+          "sx-tl-event c-" + this.store.colorOf(r.list.name) + (r.task.status !== " " ? " is-done" : "")
+        );
+        this.bindTaskDrag(block, r.task.id);
+        const chk = block.createEl("button", { cls: "sx-circle c-" + this.store.colorOf(r.list.name) });
+        chk.setText(r.task.status === "x" ? "✓" : r.task.status === "-" ? "✕" : "");
+        chk.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          void this.store.toggle(r.task.id);
+        });
+        block.createSpan("sx-tl-time").setText(r.task.time || hourStr);
+        block.createSpan("sx-tl-title").setText(r.task.title);
+        block.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          this.selectedId = r.task.id;
+          this.render();
+        });
+      }
+    }
+  }
+
+  // ---------- 7.「四象限」（支持单象限全屏放大聚焦） ----------
 
   private renderQuadrant(board: HTMLElement) {
-    const hideDone = this.hideDone();
+    const hideDone = !this.query && this.hideDone();
     const quads: { title: string; idx: string; cls: string; test: (t: TaskNode) => boolean; imp: boolean; urg: boolean }[] = [
       { title: "重要且紧急", idx: "Ⅰ", cls: "q1", imp: true, urg: true, test: (t) => t.important && t.urgent },
       { title: "重要不紧急", idx: "Ⅱ", cls: "q2", imp: true, urg: false, test: (t) => t.important && !t.urgent },
       { title: "紧急不重要", idx: "Ⅲ", cls: "q3", imp: false, urg: true, test: (t) => !t.important && t.urgent },
       { title: "不重要不紧急", idx: "Ⅳ", cls: "q4", imp: false, urg: false, test: (t) => !t.important && !t.urgent },
     ];
-    const grid = board.createDiv("sx-quad-grid");
+    const grid = board.createDiv("sx-quad-grid" + (this.expandedQuad ? " is-zoomed" : ""));
     for (const q of quads) {
-      const col = grid.createDiv("sx-quad-card " + q.cls);
-      const head = col.createDiv("sx-quad-head");
+      if (this.expandedQuad && this.expandedQuad !== q.cls) continue;
+      const card = grid.createDiv("sx-quad-card " + q.cls);
+      card.addEventListener("dragover", (ev) => {
+        if (ev.dataTransfer?.types.includes("text/shixu-task")) {
+          ev.preventDefault();
+          card.classList.add("is-drag-over");
+        }
+      });
+      card.addEventListener("dragleave", (ev) => {
+        if (!card.contains(ev.relatedTarget as Node)) card.classList.remove("is-drag-over");
+      });
+      card.addEventListener("drop", async (ev) => {
+        card.classList.remove("is-drag-over");
+        const taskId = ev.dataTransfer?.getData("text/shixu-task");
+        if (taskId) {
+          ev.preventDefault();
+          await this.store.update(taskId, { important: q.imp, urgent: q.urg });
+          new Notice(`已移入「${q.title}」`);
+        }
+      });
+
+      const head = card.createDiv("sx-quad-head");
       head.createSpan("sx-quad-idx").setText(q.idx);
       head.createSpan("sx-quad-title").setText(q.title);
+
       const rows: { list: ListInfo; task: TaskNode }[] = [];
-      for (const l of this.store.lists)
-        walkTasks(l.tasks, (t) => {
-          if ((!hideDone || t.status === " ") && q.test(t) && this.matches(t)) rows.push({ list: l, task: t });
-        });
+      for (const l of this.store.lists) {
+        if (this.quadListFilter && l.name !== this.quadListFilter) continue;
+        for (const t of l.tasks) {
+          if ((!hideDone || t.status === " ") && q.test(t) && this.matchesQuadDateFilter(t) && this.matchesQuery(t)) {
+            rows.push({ list: l, task: t });
+          }
+        }
+      }
       const sorted = this.sortRows(rows);
-      sorted.sort((a, b) => (a.task.status === " " ? 0 : 1) - (b.task.status === " " ? 0 : 1));
-      head.createSpan("sx-col-count").setText(String(rows.filter((r) => r.task.status === " ").length));
-      const body = col.createDiv("sx-quad-body");
-      if (!rows.length) body.createDiv("sx-empty").setText("暂无事项");
-      for (const r of sorted) this.buildTask(body, r.list, r.task);
-      this.buildAddBar(col, { flags: { important: q.imp, urgent: q.urg }, placeholder: "＋ 添加到此象限" });
-    }
-  }
+      head.createSpan("sx-col-count").setText(String(sorted.filter((r) => r.task.status === " ").length));
 
-  /** 月历格子里的“＋”：弹窗选择清单并输入标题 */
-  private promptAddToDate(ds: string) {
-    new AddTaskModal(this.app, this.store, ds, () => this.render()).open();
-  }
-
-  // ---------- 月历 ----------
-
-  private renderMonth(board: HTMLElement) {
-    const y = this.monthCursor.getFullYear();
-    const m = this.monthCursor.getMonth();
-    const offset = (new Date(y, m, 1).getDay() + 6) % 7; // 周一开头
-    const days = new Date(y, m + 1, 0).getDate();
-    const hideDone = this.hideDone();
-    const byDay = new Map<string, { list: ListInfo; task: TaskNode }[]>();
-    for (const l of this.store.lists)
-      walkTasks(l.tasks, (t) => {
-        if (!t.due || (hideDone && t.status !== " ")) return;
-        if (!byDay.has(t.due)) byDay.set(t.due, []);
-        byDay.get(t.due)!.push({ list: l, task: t });
+      const addDefaultDate = this.quadDateFilter === "today" ? today() : this.quadDateFilter === "custom" ? this.quadCustomDate : undefined;
+      const qAddBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: `在「${q.title}」新建事项` });
+      setIcon(qAddBtn, "plus");
+      qAddBtn.addEventListener("click", () => {
+        this.openContextAddModal({
+          dateStr: addDefaultDate,
+          important: q.imp,
+          urgent: q.urg,
+          defaultList: this.quadListFilter || null,
+        });
       });
-    const grid = board.createDiv("sx-month");
-    for (const w of ["一", "二", "三", "四", "五", "六", "日"]) grid.createDiv("sx-month-wd").setText("周" + w);
-    const todayStr = today();
-    for (let i = 0; i < offset; i++) grid.createDiv("sx-month-cell is-blank");
-    for (let d = 1; d <= days; d++) {
-      const dateObj = new Date(y, m, d);
-      const ds = fmtDate(dateObj);
-      const cell = grid.createDiv("sx-month-cell" + (ds === todayStr ? " is-today" : ""));
-      this.buildMonthCell(cell, dateObj, ds, byDay.get(ds) || []);
-    }
-    // 补齐末尾空格，保证固定 6 行满高（表头 7 格 + 日期 42 格）
-    const trailing = 42 - offset - days;
-    for (let i = 0; i < trailing; i++) grid.createDiv("sx-month-cell is-blank");
-  }
 
-  private buildMonthCell(cell: HTMLElement, dateObj: Date, ds: string, rows: { list: ListInfo; task: TaskNode }[]) {
-    const todayStr = today();
-      const top = cell.createDiv("sx-month-top");
-      const num = top.createSpan("sx-month-date");
-      num.setText(String(dateObj.getDate()));
-      num.addEventListener("click", () => {
-        // 点击日期 → 跳到该日的“我的一天”
-        const diff = Math.round((parseDate(ds)!.getTime() - parseDate(todayStr)!.getTime()) / 86400000);
-        this.planOffset = diff;
-        this.section = "day";
+      const zoomBtn = head.createEl("button", { cls: "sx-icon-btn sx-quad-zoom", title: this.expandedQuad ? "还原 2×2" : "聚焦此象限" });
+      setIcon(zoomBtn, this.expandedQuad ? "minimize-2" : "maximize-2");
+      zoomBtn.addEventListener("click", () => {
+        this.expandedQuad = this.expandedQuad === q.cls ? null : q.cls;
         this.render();
       });
-      const label = dayLabel(dateObj);
-      if (label) top.createSpan("sx-month-lunar" + (isFestival(dateObj) || isTerm(dateObj) ? " is-special" : "")).setText(label);
-      const list = cell.createDiv("sx-month-items");
-      const max = 5;
-      for (const r of rows.slice(0, max)) {
-        const it = list.createDiv("sx-month-item" + barClass(r.task));
-        it.setText((r.task.status === "x" ? "✓ " : r.task.status === "-" ? "✕ " : "") + r.task.title);
-        it.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          this.selectedId = r.task.id;
-          this.render();
-        });
-      }
-      if (rows.length > max) {
-        const more = cell.createDiv("sx-month-more");
-        more.setText(`还有 ${rows.length - max} 条`);
-        more.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          const diff = Math.round((parseDate(ds)!.getTime() - parseDate(todayStr)!.getTime()) / 86400000);
-          this.planOffset = diff;
-          this.section = "day";
-          this.render();
-        });
-      }
-      const add = cell.createDiv("sx-month-add");
-      add.setText("＋");
-      add.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.promptAddToDate(ds);
-      });
+
+      const body = card.createDiv("sx-quad-body");
+      body.dataset.scrollKey = `quad:${q.cls}`;
+      if (!sorted.length) this.renderEmpty(body, "暂无事项");
+      else for (const r of sorted) this.buildTask(body, r.list, r.task, 0);
+    }
   }
 
-  // ---------- 备忘录 ----------
+  // ---------- 8.「重复」视图 ----------
 
-  private memoFolder: string | null = null; // null = 全部
-  private selectedMemo: string | null = null;
+  private renderRepeatBoard(board: HTMLElement) {
+    const hideDone = this.hideDone();
+    const buckets: { key: string; icon: string; items: { list: ListInfo; task: TaskNode }[] }[] = [
+      { key: "每天", icon: "sun", items: [] },
+      { key: "每个工作日", icon: "briefcase", items: [] },
+      { key: "每周", icon: "calendar-days", items: [] },
+      { key: "每月", icon: "calendar", items: [] },
+      { key: "每年", icon: "sparkles", items: [] },
+      { key: "自定义", icon: "sliders", items: [] },
+    ];
 
-  private memoCategory(f: any): string {
+    for (const l of this.store.lists) {
+      for (const t of l.tasks) {
+        if (!t.repeat) continue;
+        if (hideDone && t.status !== " ") continue;
+        if (!this.matchesQuery(t)) continue;
+        const r = humanRepeat(t.repeat);
+        const bucket = buckets.find((b) => b.key === r) || buckets[buckets.length - 1];
+        bucket.items.push({ list: l, task: t });
+      }
+    }
+
+    for (const b of buckets) {
+      if (b.key === "每年" && !b.items.length) continue;
+      const col = board.createDiv("sx-col");
+      const head = col.createDiv("sx-col-head");
+      setIcon(head.createSpan("sx-col-head-ic"), b.icon);
+      head.createSpan("sx-col-name").setText(b.key);
+      head.createSpan("sx-col-count").setText(String(b.items.filter((x) => x.task.status === " ").length));
+
+      const repeatMap: Record<string, string> = {
+        每天: "every day",
+        每个工作日: "every weekday",
+        每周: "every week",
+        每月: "every month",
+        每年: "every year",
+      };
+      if (repeatMap[b.key]) {
+        const repAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: `新建「${b.key}」重复事项` });
+        setIcon(repAdd, "plus");
+        repAdd.addEventListener("click", () => {
+          this.openContextAddModal({ dateStr: today(), repeat: repeatMap[b.key] });
+        });
+      }
+
+      const body = col.createDiv("sx-col-body");
+      body.dataset.scrollKey = `repeat:${b.key}`;
+      this.renderTaskGroup(body, this.sortRows(b.items), `repeat:${b.key}`);
+    }
+  }
+
+  // ---------- 9.「备忘录」（支持拖拽归类 + Ctrl/Cmd+E 切换预览） ----------
+
+  private memoCategory(f: TFile): string {
     const folder = this.store.memoFolder;
-    return f.parent?.path === folder ? "未分类" : f.parent!.name;
+    return f.parent?.path === folder ? "未分类" : f.parent?.name || "未分类";
+  }
+
+  private getMemoSubfolders(): string[] {
+    const folder = this.store.memoFolder;
+    const rootFolder = this.app.vault.getAbstractFileByPath(folder);
+    const names = new Set<string>();
+    if (rootFolder && (rootFolder as TFolder).children) {
+      for (const ch of (rootFolder as TFolder).children) {
+        if ((ch as TFolder).children !== undefined) names.add(ch.name);
+      }
+    }
+    return [...names];
   }
 
   private async renderMemo(board: HTMLElement) {
+    const token = ++this.memoRenderToken;
+    board.empty();
     const folder = this.store.memoFolder;
     const files = this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(folder + "/"));
-    const categories = [...new Set(files.map((f) => this.memoCategory(f)))].sort();
+    const catSet = new Set<string>([...files.map((f) => this.memoCategory(f)), ...this.getMemoSubfolders()]);
+    const categories = [...catSet].sort((a, b) => (a === "未分类" ? 1 : b === "未分类" ? -1 : a.localeCompare(b, "zh")));
+
     const wrap = board.createDiv("sx-memo");
     const side = wrap.createDiv("sx-memo-side");
+
     const mk = (label: string, value: string | null, count: number) => {
       const it = side.createDiv("sx-rail-item" + (this.memoFolder === value ? " is-active" : ""));
       it.createSpan().setText(label);
       it.createSpan("sx-col-count").setText(String(count));
-      it.addEventListener("click", () => {
+
+      // 支持拖拽备忘录到左侧分类完成归类
+      if (value !== null) {
+        it.addEventListener("dragover", (ev) => {
+          if (ev.dataTransfer?.types.includes("text/shixu-memo")) {
+            ev.preventDefault();
+            it.classList.add("is-drag-over");
+          }
+        });
+        it.addEventListener("dragleave", () => it.classList.remove("is-drag-over"));
+        it.addEventListener("drop", async (ev) => {
+          it.classList.remove("is-drag-over");
+          const memoPath = ev.dataTransfer?.getData("text/shixu-memo");
+          if (!memoPath) return;
+          ev.preventDefault();
+          const f = this.app.vault.getAbstractFileByPath(memoPath);
+          if (!(f instanceof TFile)) return;
+          if (this.pendingMemoFlush) await this.pendingMemoFlush();
+          const dir = value === "未分类" ? folder : `${folder}/${value}`;
+          await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
+          const target = normalizePath(`${dir}/${f.name}`);
+          if (target === f.path) return;
+          await this.app.fileManager.renameFile(f as any, target);
+          if (this.selectedMemo === f.path) this.selectedMemo = target;
+          new Notice(`已归类至「${value}」`);
+          this.render();
+        });
+      }
+
+      it.addEventListener("click", async () => {
+        if (this.pendingMemoFlush) {
+          await this.pendingMemoFlush();
+          this.pendingMemoFlush = null;
+        }
         this.memoFolder = value;
         this.selectedMemo = null;
         this.render();
       });
     };
+
     mk("全部", null, files.length);
     for (const c of categories) mk(c, c, files.filter((x) => this.memoCategory(x) === c).length);
+
     const addCat = side.createDiv("sx-rail-item sx-rail-add");
     addCat.setText("＋ 新建分类");
-    addCat.addEventListener("click", () =>
-      this.promptText("新分类名称", "", async (name) => {
-        if (!name) return;
-        await this.app.vault.createFolder(normalizePath(`${folder}/${name}`)).catch(() => {});
-        this.memoFolder = name;
-        this.render();
-      })
-    );
+    addCat.addEventListener("click", () => {
+      new TextPromptModal(this.app, {
+        title: "新建备忘录分类",
+        onSubmit: async (name) => {
+          const safe = name.replace(/[\\/:*?"<>|]/g, "_");
+          await this.app.vault.createFolder(normalizePath(`${folder}/${safe}`)).catch(() => {});
+          this.memoFolder = safe;
+          this.selectedMemo = null;
+          this.render();
+        },
+      }).open();
+    });
 
     const listEl = wrap.createDiv("sx-memo-list");
-    const shown = files.filter((f) => this.memoFolder === null || this.memoCategory(f) === this.memoFolder).sort((a, b) => b.stat.mtime - a.stat.mtime);
-    if (!shown.length) listEl.createDiv("sx-empty").setText("暂无备忘录");
-    for (const f of shown) {
-      const it = listEl.createDiv("sx-memo-item" + (this.selectedMemo === f.path ? " is-selected" : ""));
-      it.createDiv("sx-memo-title").setText(f.basename);
-      it.createDiv("sx-memo-meta").setText(this.memoCategory(f) + " · " + humanDate(fmtDate(new Date(f.stat.mtime))));
-      it.addEventListener("click", () => {
-        this.selectedMemo = f.path;
-        this.render();
-      });
-    }
+    listEl.dataset.scrollKey = "memo:list";
+    const q = this.memoQuery.toLowerCase();
+    const shown = files
+      .filter((f) => (this.memoFolder === null || this.memoCategory(f) === this.memoFolder) && (!q || f.basename.toLowerCase().includes(q)))
+      .sort((a, b) => b.stat.mtime - a.stat.mtime);
+
     const addBtn = listEl.createDiv("sx-memo-add");
-    addBtn.setText("＋ 新建备忘录");
+    setIcon(addBtn.createSpan("sx-btn-ic"), "plus");
+    addBtn.createSpan().setText("新建备忘录");
     addBtn.addEventListener("click", () => this.createMemo());
+
+    if (!shown.length) {
+      this.renderEmpty(listEl, "暂无备忘录");
+    } else {
+      for (const f of shown) {
+        const it = listEl.createDiv("sx-memo-item" + (this.selectedMemo === f.path ? " is-selected" : ""));
+        it.draggable = true;
+        it.addEventListener("dragstart", (ev) => {
+          ev.dataTransfer?.setData("text/shixu-memo", f.path);
+          if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
+        });
+        it.createDiv("sx-memo-title").setText(f.basename);
+        it.createDiv("sx-memo-meta").setText(this.memoCategory(f) + " · " + humanDate(fmtDate(new Date(f.stat.mtime))));
+        it.addEventListener("click", async () => {
+          if (this.pendingMemoFlush) {
+            await this.pendingMemoFlush();
+            this.pendingMemoFlush = null;
+          }
+          this.selectedMemo = f.path;
+          this.render();
+        });
+      }
+    }
 
     const detail = wrap.createDiv("sx-memo-detail");
     const file = shown.find((f) => f.path === this.selectedMemo) || shown[0];
     if (!file) {
-      detail.createDiv("sx-empty").setText("选择或新建一条备忘录");
+      this.renderEmpty(detail, "选择或新建一条备忘录");
       return;
     }
-    const title = detail.createEl("input", { cls: "sx-detail-title", type: "text", value: file.basename });
+    this.selectedMemo = file.path;
+
+    let content = "";
+    try {
+      content = await this.app.vault.read(file);
+    } catch {
+      return;
+    }
+    if (token !== this.memoRenderToken || !detail.isConnected) return;
+
+    const headRow = detail.createDiv("sx-memo-head");
+    const title = headRow.createEl("input", { cls: "sx-detail-title", type: "text", value: file.basename });
     title.addEventListener("change", async () => {
-      const v = title.value.trim();
+      const v = title.value.trim().replace(/[\\/:*?"<>|]/g, "_");
       if (!v || v === file.basename) {
         title.value = file.basename;
         return;
@@ -738,17 +2065,57 @@ export class ShixuView extends ItemView {
       this.selectedMemo = target;
       this.render();
     });
-    const ta = detail.createEl("textarea", { cls: "sx-memo-content" });
-    ta.value = await this.app.vault.read(file);
-    let saveTimer: number | undefined;
-    ta.addEventListener("input", () => {
-      window.clearTimeout(saveTimer);
-      saveTimer = window.setTimeout(async () => {
-        await this.app.vault.modify(file, ta.value);
-        new Notice("已保存");
-      }, 600);
+
+    const modeBtn = headRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: this.memoPreview ? "返回编辑" : "预览", title: "Ctrl/Cmd + E" });
+    modeBtn.addEventListener("click", async () => {
+      if (this.pendingMemoFlush) await this.pendingMemoFlush();
+      this.memoPreview = !this.memoPreview;
+      this.render();
     });
-    const btns = detail.createDiv("sx-detail-btns");
+
+    let saveTimer: number | null = null;
+    let dirty = false;
+    let currentVal = content;
+
+    const foot = detail.createDiv("sx-memo-foot");
+    const statusEl = foot.createSpan("sx-memo-status");
+    const updateCount = (txt: string, suffix = "已同步") => {
+      statusEl.setText(`${txt.replace(/\s/g, "").length} 字 · ${suffix}`);
+    };
+
+    const flushSave = async () => {
+      if (saveTimer !== null) {
+        window.clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      if (!dirty) return;
+      dirty = false;
+      await this.app.vault.modify(file, currentVal);
+      const nowD = new Date();
+      const hm = `${String(nowD.getHours()).padStart(2, "0")}:${String(nowD.getMinutes()).padStart(2, "0")}`;
+      if (statusEl.isConnected) updateCount(currentVal, `已保存 ${hm}`);
+    };
+    this.pendingMemoFlush = flushSave;
+
+    if (this.memoPreview) {
+      const prevEl = detail.createDiv("sx-memo-preview");
+      renderMarkdownPreview(prevEl, content);
+      detail.insertBefore(prevEl, foot);
+    } else {
+      const ta = detail.createEl("textarea", { cls: "sx-memo-content" });
+      ta.value = content;
+      ta.addEventListener("input", () => {
+        currentVal = ta.value;
+        dirty = true;
+        updateCount(currentVal, "保存中…");
+        if (saveTimer !== null) window.clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(() => void flushSave(), 600);
+      });
+      detail.insertBefore(ta, foot);
+    }
+    updateCount(content);
+
+    const btns = foot.createDiv("sx-detail-btns");
     const others = categories.filter((c) => c !== this.memoCategory(file));
     if (others.length) {
       const sel = btns.createEl("select", { cls: "sx-btn" });
@@ -756,6 +2123,7 @@ export class ShixuView extends ItemView {
       for (const o of others) sel.createEl("option", { value: o, text: o });
       sel.addEventListener("change", async () => {
         if (!sel.value) return;
+        await flushSave();
         const dir = sel.value === "未分类" ? folder : `${folder}/${sel.value}`;
         await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
         const target = normalizePath(`${dir}/${file.name}`);
@@ -764,287 +2132,731 @@ export class ShixuView extends ItemView {
         this.render();
       });
     }
-    btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: "删除" }).addEventListener("click", async () => {
-      if (!window.confirm(`删除备忘录「${file.basename}」？`)) return;
-      await this.app.vault.delete(file as any);
-      this.selectedMemo = null;
-      this.render();
+    btns.createEl("button", { cls: "sx-btn", text: "打开笔记" }).addEventListener("click", async () => {
+      await flushSave();
+      this.openFile(file.path);
     });
-    btns.createEl("button", { cls: "sx-btn", text: "在笔记中打开" }).addEventListener("click", () => this.openFile(file.path));
+    btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: "删除" }).addEventListener("click", () => {
+      new ConfirmModal(this.app, {
+        title: "删除备忘录",
+        message: `确定删除备忘录「${file.basename}」吗？`,
+        confirmText: "删除",
+        danger: true,
+        onConfirm: async () => {
+          dirty = false;
+          if (saveTimer !== null) window.clearTimeout(saveTimer);
+          await this.app.vault.delete(file as any);
+          this.selectedMemo = null;
+          this.render();
+          new Notice("已删除");
+        },
+      }).open();
+    });
   }
 
-  private async createMemo() {
+  private createMemo() {
     const folder = this.store.memoFolder;
     const dir = this.memoFolder === null || this.memoFolder === "未分类" ? folder : `${folder}/${this.memoFolder}`;
-    this.promptText("备忘录标题", "", async (name) => {
-      if (!name) return;
-      const safe = name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
-      await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
-      const f = await this.app.vault.create(normalizePath(`${dir}/${safe}.md`), "");
-      this.selectedMemo = f.path;
+    new TextPromptModal(this.app, {
+      title: "新建备忘录",
+      onSubmit: async (name) => {
+        const safe = name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
+        if (!safe) return;
+        await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
+        const target = normalizePath(`${dir}/${safe}.md`);
+        if (this.app.vault.getAbstractFileByPath(target)) {
+          new Notice("同名备忘录已存在");
+          return;
+        }
+        const f = await this.app.vault.create(target, "");
+        this.selectedMemo = f.path;
+        this.memoPreview = false;
+        this.render();
+      },
+    }).open();
+  }
+
+  // ---------- 通用任务分组、拖拽、添加与行渲染 ----------
+
+  private renderTaskGroup(container: HTMLElement, rows: { list: ListInfo; task: TaskNode }[], colKey: string, allowInlineDropList?: string) {
+    const openRows = rows.filter((r) => r.task.status === " ");
+    const doneRows = rows.filter((r) => r.task.status !== " ");
+
+    if (!openRows.length && !doneRows.length) {
+      this.renderEmpty(container, "暂无事项");
+      return;
+    }
+
+    for (const r of openRows) this.buildTask(container, r.list, r.task, 0, allowInlineDropList);
+
+    if (doneRows.length) {
+      const expanded = !!this.query || this.expandedDoneCols.has(colKey);
+      const sec = container.createDiv("sx-done-group");
+      const head = sec.createDiv("sx-done-head");
+      setIcon(head.createSpan("sx-done-chev"), expanded ? "chevron-down" : "chevron-right");
+      head.createSpan().setText(`已完成 (${doneRows.length})`);
+      head.addEventListener("click", () => {
+        if (this.expandedDoneCols.has(colKey)) this.expandedDoneCols.delete(colKey);
+        else this.expandedDoneCols.add(colKey);
+        this.render();
+      });
+      if (expanded) {
+        const sortedDone = [...doneRows].sort((a, b) => (b.task.completedAt || b.task.due || "").localeCompare(a.task.completedAt || a.task.due || ""));
+        const limit = this.donePageLimits.get(colKey) || 20;
+        const slice = sortedDone.slice(0, limit);
+        for (const r of slice) this.buildTask(sec, r.list, r.task, 0);
+        if (sortedDone.length > limit) {
+          const remain = sortedDone.length - limit;
+          const moreBtn = sec.createEl("button", { cls: "sx-load-more-btn", text: `加载更多（剩余 ${remain} 条）` });
+          moreBtn.addEventListener("click", () => {
+            this.donePageLimits.set(colKey, limit + 30);
+            this.render();
+          });
+        }
+      }
+    }
+  }
+
+  private bindTaskDrag(row: HTMLElement, taskId: string, inlineListName?: string) {
+    row.draggable = true;
+    row.addEventListener("dragstart", (ev) => {
+      ev.stopPropagation();
+      ev.dataTransfer?.setData("text/shixu-task", taskId);
+      if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
+      row.classList.add("is-dragging");
+    });
+    row.addEventListener("dragend", () => {
+      row.classList.remove("is-dragging");
+      this.contentEl.querySelectorAll(".is-drag-over, .is-drop-before").forEach((el) => el.classList.remove("is-drag-over", "is-drop-before"));
+    });
+
+    if (inlineListName) {
+      row.addEventListener("dragover", (ev) => {
+        if (!ev.dataTransfer?.types.includes("text/shixu-task")) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        row.classList.add("is-drop-before");
+      });
+      row.addEventListener("dragleave", () => row.classList.remove("is-drop-before"));
+      row.addEventListener("drop", async (ev) => {
+        row.classList.remove("is-drop-before");
+        const draggedId = ev.dataTransfer?.getData("text/shixu-task");
+        if (!draggedId || draggedId === taskId) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const st = this.store.getSettings();
+        if (st.sortMode !== "manual") {
+          st.sortMode = "manual";
+          await this.saveSettings();
+        }
+        await this.store.moveTask(draggedId, inlineListName, taskId);
+      });
+    }
+  }
+
+  private bindListDropTarget(col: HTMLElement, listName: string) {
+    col.addEventListener("dragover", (ev) => {
+      if (ev.dataTransfer?.types.includes("text/shixu-task") || ev.dataTransfer?.types.includes("text/shixu-col")) {
+        ev.preventDefault();
+        col.classList.add("is-drag-over");
+      }
+    });
+    col.addEventListener("dragleave", (ev) => {
+      if (!col.contains(ev.relatedTarget as Node)) col.classList.remove("is-drag-over");
+    });
+    col.addEventListener("drop", async (ev) => {
+      col.classList.remove("is-drag-over");
+      const taskId = ev.dataTransfer?.getData("text/shixu-task");
+      if (taskId) {
+        ev.preventDefault();
+        await this.store.moveTask(taskId, listName);
+        return;
+      }
+      const fromList = ev.dataTransfer?.getData("text/shixu-col");
+      if (fromList && fromList !== listName) {
+        ev.preventDefault();
+        await this.store.reorderList(fromList, listName);
+      }
+    });
+  }
+
+  private bindColumnDrag(head: HTMLElement, col: HTMLElement, listName: string) {
+    head.addEventListener("dragstart", (ev) => {
+      ev.dataTransfer?.setData("text/shixu-col", listName);
+      if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
+      col.classList.add("is-dragging");
+    });
+    head.addEventListener("dragend", () => {
+      col.classList.remove("is-dragging");
+      this.contentEl.querySelectorAll(".is-drag-over").forEach((el) => el.classList.remove("is-drag-over"));
+    });
+  }
+
+  private bindDateDropTarget(el: HTMLElement, dateStr: string) {
+    el.addEventListener("dragover", (ev) => {
+      if (ev.dataTransfer?.types.includes("text/shixu-task")) {
+        ev.preventDefault();
+        el.classList.add("is-drag-over");
+      }
+    });
+    el.addEventListener("dragleave", (ev) => {
+      if (!el.contains(ev.relatedTarget as Node)) el.classList.remove("is-drag-over");
+    });
+    el.addEventListener("drop", async (ev) => {
+      el.classList.remove("is-drag-over");
+      const taskId = ev.dataTransfer?.getData("text/shixu-task");
+      if (taskId) {
+        ev.preventDefault();
+        await this.store.postpone(taskId, dateStr);
+        new Notice(`已改期至 ${humanDate(dateStr)}`);
+      }
+    });
+  }
+
+  private buildQuickAdd(col: HTMLElement, listName: string) {
+    const wrap = col.createDiv("sx-quickadd");
+    const box = wrap.createDiv("sx-quickadd-box");
+    setIcon(box.createSpan("sx-quickadd-ic"), "plus");
+    const input = box.createEl("input", { type: "text", placeholder: "" });
+    const preview = wrap.createDiv("sx-smart-preview");
+    preview.style.display = "none";
+
+    box.addEventListener("mousedown", (ev) => {
+      if (ev.target === box) {
+        ev.preventDefault();
+        input.focus();
+      }
+    });
+    input.addEventListener("input", () => renderSmartPreview(preview, input.value));
+    input.addEventListener("keydown", async (ev) => {
+      if (isImeEvent(ev)) return;
+      if (ev.key === "Enter") {
+        const v = input.value.trim();
+        if (!v) return;
+        this.focusList = listName;
+        await this.store.addTask(listName, v, undefined, this.activeTag ? { tags: [this.activeTag] } : undefined);
+        input.value = "";
+        preview.style.display = "none";
+      } else if (ev.key === "Escape") {
+        input.blur();
+      }
+    });
+  }
+
+  private async smartAdd(
+    raw: string,
+    opts: { date?: string; listName?: string; repeat?: string; flags?: { important?: boolean; urgent?: boolean } }
+  ) {
+    let target = opts.listName || this.store.lists[0]?.name || "收件箱";
+    let text = raw;
+    const mm = /^([^:：]{1,20})[:：]\s*(.+)$/.exec(raw);
+    if (mm && this.store.list(mm[1])) {
+      target = mm[1];
+      text = mm[2];
+    }
+    await this.store.addTask(target, text, undefined, {
+      due: opts.date || null,
+      repeat: opts.repeat || null,
+      important: opts.flags?.important,
+      urgent: opts.flags?.urgent,
+      tags: this.activeTag ? [this.activeTag] : undefined,
+    });
+  }
+
+  private buildAddBar(
+    parent: HTMLElement,
+    opts: { date?: string; repeat?: string; flags?: { important?: boolean; urgent?: boolean }; onAdded?: () => void } = {}
+  ) {
+    const outer = parent.createDiv("sx-addbar-wrap");
+    const bar = outer.createDiv("sx-addbar");
+    const sel = bar.createEl("select", { cls: "sx-addbar-list" });
+    for (const l of this.store.lists) sel.createEl("option", { value: l.name, text: l.name });
+    const preferred = this.lastAddList && this.store.list(this.lastAddList) ? this.lastAddList : this.store.lists[0]?.name;
+    if (preferred) sel.value = preferred;
+
+    setIcon(bar.createSpan("sx-quickadd-ic"), "plus");
+    const input = bar.createEl("input", { type: "text", placeholder: "" });
+    const preview = outer.createDiv("sx-smart-preview");
+    preview.style.display = "none";
+
+    input.addEventListener("input", () => renderSmartPreview(preview, input.value));
+
+    const submit = async () => {
+      const v = input.value.trim();
+      if (!v) return;
+      this.lastAddList = sel.value;
+      await this.smartAdd(v, { date: opts.date, listName: sel.value, repeat: opts.repeat, flags: opts.flags });
+      input.value = "";
+      preview.style.display = "none";
+      opts.onAdded?.();
+    };
+
+    input.addEventListener("keydown", (ev) => {
+      if (isImeEvent(ev)) return;
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        void submit();
+      } else if (ev.key === "Escape") {
+        input.blur();
+      }
+    });
+
+    bar.addEventListener("mousedown", (ev) => {
+      if (ev.target === bar) {
+        ev.preventDefault();
+        input.focus();
+      }
+    });
+
+    return { input, sel };
+  }
+
+  private renderEmpty(parent: HTMLElement, text: string) {
+    const empty = parent.createDiv("sx-empty");
+    setIcon(empty.createDiv("sx-empty-ic"), "check-circle-2");
+    empty.createDiv("sx-empty-text").setText(text);
+  }
+
+  private openWikiLink(link: string) {
+    const ws: any = this.app.workspace;
+    if (typeof ws.openLinkText === "function") {
+      ws.openLinkText(link, "");
+    } else {
+      const f = this.app.vault.getMarkdownFiles().find((x) => x.basename === link || x.path === link);
+      if (f) this.openFile(f.path);
+      else new Notice(`未找到笔记：${link}`);
+    }
+  }
+
+  private buildTask(parent: HTMLElement, list: ListInfo, t: TaskNode, depth = 0, inlineDropList?: string) {
+    const pr = (t.important ? 2 : 0) + (t.urgent ? 1 : 0);
+    const isBatchChecked = this.batchMode && this.batchIds.has(t.id);
+    const row = parent.createDiv(
+      "sx-task" +
+        (t.status !== " " ? " is-done" : "") +
+        (t.status === "-" ? " is-fail" : "") +
+        (pr && t.status === " " ? ` sx-p${pr}` : "") +
+        (t.id === this.selectedId || isBatchChecked ? " is-selected" : "")
+    );
+    row.dataset.id = t.id;
+    if (!this.batchMode) this.bindTaskDrag(row, t.id, depth === 0 ? inlineDropList : undefined);
+
+    const line = row.createDiv("sx-task-line");
+    if (depth > 0) line.style.paddingLeft = `${10 + depth * 18}px`;
+
+    if (this.batchMode && depth === 0) {
+      const chk = line.createEl("input", { cls: "sx-batch-chk", type: "checkbox" });
+      chk.checked = isBatchChecked;
+      chk.addEventListener("click", (ev) => ev.stopPropagation());
+      chk.addEventListener("change", () => {
+        if (chk.checked) this.batchIds.add(t.id);
+        else this.batchIds.delete(t.id);
+        this.syncBatchDom();
+      });
+    } else {
+      const circle = line.createEl("button", { cls: "sx-circle c-" + this.store.colorOf(list.name) });
+      circle.setText(t.status === "x" ? "✓" : t.status === "-" ? "✕" : "");
+      circle.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void this.store.toggle(t.id);
+      });
+      circle.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.taskMenu(ev as MouseEvent, t, list);
+      });
+    }
+
+    const text = line.createDiv("sx-task-text");
+    const title = text.createDiv("sx-task-title");
+    const titleSpan = title.createSpan("sx-title-text");
+    renderLinkedText(titleSpan, t.title, (link) => this.openWikiLink(link));
+
+    titleSpan.addEventListener("dblclick", (ev) => {
+      if (this.batchMode) return;
+      ev.stopPropagation();
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "sx-inline-edit";
+      inp.value = t.title;
+      titleSpan.replaceWith(inp);
+      inp.focus();
+      inp.select();
+      inp.addEventListener("click", (cev) => cev.stopPropagation());
+      let done = false;
+      const commit = async (save: boolean) => {
+        if (done) return;
+        done = true;
+        const v = inp.value.trim();
+        if (save && v && v !== t.title) await this.store.update(t.id, { title: v });
+        else this.render();
+      };
+      inp.addEventListener("keydown", (kev) => {
+        if (isImeEvent(kev)) return;
+        if (kev.key === "Enter") void commit(true);
+        else if (kev.key === "Escape") void commit(false);
+      });
+      inp.addEventListener("blur", () => void commit(true));
+    });
+
+    if (t.children.length) {
+      const done = t.children.filter((c) => c.status !== " ").length;
+      title.createSpan("sx-task-prog").setText(`${done}/${t.children.length}`);
+    }
+
+    // 左右对称单行排布：所有辅助信息（备注图标、标签、重复、日期、顺延）统一右对齐，确保所有任务行高完全一致
+    const meta = line.createDiv("sx-task-meta");
+    if (t.note.length) {
+      const noteIc = meta.createSpan("sx-meta-note-ic");
+      setIcon(noteIc, "sticky-note");
+      noteIc.title = t.note.join("\n");
+    }
+    if (t.status === " ") {
+      for (const tg of t.tags || []) {
+        const chip = meta.createSpan("sx-task-tag");
+        chip.setText("#" + tg);
+        chip.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          this.activeTag = this.activeTag === tg ? null : tg;
+          this.render();
+        });
+      }
+      if (t.repeat) meta.createSpan("sx-meta-rep").setText("↻ " + humanRepeat(t.repeat));
+      const od = t.postponed || overdueDays(t.due);
+      const isOverdue = overdueDays(t.due) > 0;
+      if (t.due) {
+        meta
+          .createSpan("sx-meta-due" + (isOverdue ? " is-overdue" : ""))
+          .setText(humanDate(t.due) + (t.time ? ` ${t.time}` : ""));
+      } else if (t.time) {
+        meta.createSpan("sx-meta-due").setText(t.time);
+      }
+      if (od > 0) meta.createSpan("sx-meta-od").setText(`已顺延${od}天`);
+    } else {
+      const d = parseDate(t.completedAt);
+      const wd = d ? " " + WEEKDAYS[d.getDay()] : "";
+      meta.createSpan().setText((t.status === "x" ? "已完成 " : "已失败 ") + (t.completedAt ? `${t.completedAt}${wd}` : ""));
+    }
+    if (!meta.childElementCount && !meta.textContent) meta.remove();
+
+    if (t.children.length) {
+      const open = this.expanded.has(t.id);
+      const chev = line.createEl("button", { cls: "sx-chevron" + (open ? " is-open" : "") });
+      setIcon(chev, open ? "chevron-down" : "chevron-right");
+      chev.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (this.expanded.has(t.id)) this.expanded.delete(t.id);
+        else this.expanded.add(t.id);
+        this.render();
+      });
+    }
+
+    line.addEventListener("click", () => {
+      if (this.batchMode && depth === 0) {
+        if (this.batchIds.has(t.id)) this.batchIds.delete(t.id);
+        else this.batchIds.add(t.id);
+        this.syncBatchDom();
+        return;
+      }
+      this.selectedId = t.id;
       this.render();
     });
-  }
-
-  private promptText(placeholder: string, initial: string, done: (v: string) => void) {
-    const input = document.createElement("input");
-    input.type = "text";
-    input.placeholder = placeholder;
-    input.value = initial;
-    const modal = document.createElement("div");
-    modal.addClass("sx-prompt");
-    modal.appendChild(input);
-    document.body.appendChild(modal);
-    input.focus();
-    input.select();
-    let finished = false;
-    const finish = (v: string) => {
-      if (finished) return;
-      finished = true;
-      modal.remove();
-      done(v);
-    };
-    input.addEventListener("keydown", (ev) => {
-      if ((ev as KeyboardEvent).key === "Enter") finish(input.value.trim());
-      if ((ev as KeyboardEvent).key === "Escape") finish("");
+    line.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      this.taskMenu(ev as MouseEvent, t, list);
     });
-    input.addEventListener("blur", () => setTimeout(() => finish(input.value.trim()), 150));
+
+    if (this.expanded.has(t.id)) {
+      const openSubs = t.children.filter((c) => c.status === " ");
+      const doneSubs = t.children.filter((c) => c.status !== " ");
+      for (const c of openSubs) this.buildTask(row, list, c, depth + 1);
+      if (doneSubs.length) {
+        const showDoneSubs = !!this.query || this.expandedDoneSubs.has(t.id);
+        const subToggle = row.createDiv("sx-sub-done-toggle");
+        subToggle.style.paddingLeft = `${14 + (depth + 1) * 18}px`;
+        setIcon(subToggle.createSpan("sx-done-chev"), showDoneSubs ? "chevron-down" : "chevron-right");
+        subToggle.createSpan().setText(`已完成子任务 (${doneSubs.length})`);
+        subToggle.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (this.expandedDoneSubs.has(t.id)) this.expandedDoneSubs.delete(t.id);
+          else this.expandedDoneSubs.add(t.id);
+          this.render();
+        });
+        if (showDoneSubs) {
+          for (const c of doneSubs) this.buildTask(row, list, c, depth + 1);
+        }
+      }
+    }
   }
 
-  // ---------- 详情面板 ----------
+  private taskMenu(ev: MouseEvent, t: TaskNode, list: ListInfo) {
+    const menu = new Menu();
+    menu.addItem((m) => m.setTitle(t.status === " " ? "标记完成" : "重新打开").setIcon("check").onClick(() => this.store.toggle(t.id)));
+    if (t.status === " ") {
+      menu.addItem((m) => m.setTitle("标记失败").setIcon("x").onClick(() => this.store.toggle(t.id, true)));
+    }
+    menu.addSeparator();
+    menu.addItem((m) => m.setTitle("改期到今天").setIcon("sun").onClick(() => this.store.postpone(t.id, today())));
+    menu.addItem((m) => m.setTitle("改期到明天").setIcon("sunrise").onClick(() => this.store.postpone(t.id, fmtDate(addDays(parseDate(today())!, 1)))));
+    menu.addItem((m) => m.setTitle("顺延一周").setIcon("calendar-plus").onClick(() => this.store.postpone(t.id, fmtDate(addDays(parseDate(today())!, 7)))));
+
+    const others = this.store.lists.filter((l) => l.name !== list.name);
+    if (others.length) {
+      menu.addSeparator();
+      menu.addItem((m) => {
+        m.setTitle("移动到清单").setIcon("folder-input");
+        const sub = (m as any).setSubmenu?.();
+        if (sub) {
+          for (const l of others) {
+            sub.addItem((s: any) => s.setTitle(l.name).onClick(() => void this.store.moveTask(t.id, l.name)));
+          }
+        }
+      });
+    }
+
+    menu.addSeparator();
+    menu.addItem((m) =>
+      m.setTitle("编辑详情").setIcon("edit-3").onClick(() => {
+        this.selectedId = t.id;
+        this.render();
+      })
+    );
+    menu.addItem((m) =>
+      m.setTitle("删除").setIcon("trash-2").onClick(async () => {
+        await this.store.remove(t.id);
+        if (this.selectedId === t.id) this.selectedId = null;
+        new Notice("已删除");
+      })
+    );
+    menu.showAtMouseEvent(ev);
+  }
+
+  // ---------- 悬浮详情抽屉 ----------
 
   private buildDetail(el: HTMLElement, list: ListInfo, t: TaskNode) {
-    const close = el.createEl("button", { cls: "sx-detail-close", text: "×" });
+    const head = el.createDiv("sx-detail-head");
+    const listPill = head.createDiv("sx-detail-listpill");
+    const ic = listPill.createSpan("sx-list-ic sx-list-ic-sm c-" + this.store.colorOf(list.name));
+    setIcon(ic, this.store.iconOf(list.name));
+    listPill.createSpan().setText(list.name);
+
+    const close = head.createEl("button", { cls: "sx-icon-btn", title: "关闭" });
+    setIcon(close, "x");
     close.addEventListener("click", () => {
       this.selectedId = null;
       this.render();
     });
 
     const title = el.createEl("input", { cls: "sx-detail-title", type: "text", value: t.title });
-    title.addEventListener("change", () => this.store.update(t.id, { title: title.value }));
+    title.addEventListener("change", () => {
+      const v = title.value.trim();
+      if (!v) title.value = t.title;
+      else if (v !== t.title) void this.store.update(t.id, { title: v });
+    });
+    title.addEventListener("keydown", (ev) => {
+      if (!isImeEvent(ev) && ev.key === "Enter") title.blur();
+    });
 
     const row = el.createDiv("sx-detail-row");
     const due = row.createEl("input", { type: "date", value: t.due || "" });
-    due.addEventListener("change", () => this.store.update(t.id, { due: due.value || null }));
+    due.addEventListener("change", () => void this.store.update(t.id, { due: due.value || null }));
     const time = row.createEl("input", { type: "time", value: t.time || "" });
-    time.addEventListener("change", () => this.store.update(t.id, { time: time.value || null }));
+    time.addEventListener("change", () => void this.store.update(t.id, { time: time.value || null }));
+
     if (t.status === " ") {
       const base = parseDate(today())!;
       const quickRow = el.createDiv("sx-detail-row sx-detail-quick");
-      const q = (label: string, off: number, month = false) =>
-        quickRow.createEl("button", { cls: "sx-btn", text: label, title: "改期" }).addEventListener("click", () =>
-          this.store.postpone(t.id, month ? fmtDate(new Date(base.getFullYear(), base.getMonth() + 1, base.getDate())) : fmtDate(addDays(base, off)))
-        );
-      q("今天", 0);
-      q("明天", 1);
-      q("周末", (6 - base.getDay() + 7) % 7 || 6);
-      q("下周", 7);
-      q("下月", 0, true);
+      const q = (label: string, dateStr: string | null) =>
+        quickRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: label }).addEventListener("click", () => {
+          if (dateStr === null) void this.store.update(t.id, { due: null });
+          else void this.store.postpone(t.id, dateStr);
+        });
+      q("今天", today());
+      q("明天", fmtDate(addDays(base, 1)));
+      q("周末", fmtDate(addDays(base, (6 - base.getDay() + 7) % 7 || 6)));
+      q("下周", fmtDate(addDays(base, 7)));
+      q("下月", fmtDate(new Date(base.getFullYear(), base.getMonth() + 1, Math.min(base.getDate(), new Date(base.getFullYear(), base.getMonth() + 2, 0).getDate()))));
+      if (t.due) q("清除", null);
     }
 
-    const repeatRow = el.createDiv("sx-detail-row");
-    const rep = repeatRow.createEl("select");
+    const metaRow = el.createDiv("sx-detail-row");
+    const rep = metaRow.createEl("select");
     const options = ["", "every day", "every weekday", "every week", "every month", "every year"];
     for (const o of options) rep.createEl("option", { value: o, text: o ? humanRepeat(o) : "不重复" });
-    if (t.repeat && !options.includes(t.repeat)) rep.createEl("option", { value: t.repeat, text: t.repeat });
+    if (t.repeat && !options.includes(t.repeat)) rep.createEl("option", { value: t.repeat, text: humanRepeat(t.repeat) });
     rep.value = t.repeat || "";
-    rep.addEventListener("change", () => this.store.update(t.id, { repeat: rep.value || null }));
+    rep.addEventListener("change", () => void this.store.update(t.id, { repeat: rep.value || null }));
 
-    // 所属清单：任意位置添加的事项都可在这里改归属
-    const listRow = el.createDiv("sx-detail-row");
-    listRow.createSpan("sx-detail-label-inline").setText("清单");
-    const ls = listRow.createEl("select");
-    for (const l of this.store.lists) {
-      ls.createEl("option", { value: l.name, text: l.name });
-    }
+    const ls = metaRow.createEl("select");
+    for (const l of this.store.lists) ls.createEl("option", { value: l.name, text: `清单：${l.name}` });
     ls.value = list.name;
     ls.addEventListener("change", async () => {
       if (ls.value === list.name) return;
       await this.store.moveTask(t.id, ls.value);
-      this.selectedId = null;
-      this.render();
     });
 
     const flags = el.createDiv("sx-detail-row");
-    const mk = (label: string, key: "important" | "urgent") => {
-      const lab = flags.createEl("label", { cls: "sx-flag" + (t[key] ? " is-on" : "") });
+    const mkFlag = (label: string, key: "important" | "urgent", cls: string) => {
+      const lab = flags.createEl("label", { cls: `sx-flag ${cls}` + (t[key] ? " is-on" : "") });
       const cb = lab.createEl("input", { type: "checkbox" });
       cb.checked = t[key];
       lab.createSpan().setText(label);
-      cb.addEventListener("change", () => this.store.update(t.id, { [key]: cb.checked }));
+      cb.addEventListener("change", () => void this.store.update(t.id, { [key]: cb.checked }));
     };
-    mk("重要", "important");
-    mk("紧急", "urgent");
+    mkFlag("重要", "important", "is-imp");
+    mkFlag("紧急", "urgent", "is-urg");
+    if (t.postponed > 0) flags.createSpan("sx-detail-od-badge").setText(`顺延 ${t.postponed} 天`);
 
-    const note = el.createEl("textarea", { cls: "sx-detail-note", placeholder: "备注" });
+    el.createDiv("sx-detail-label").setText("标签");
+    const tagRow = el.createDiv("sx-detail-tags");
+    for (const tg of t.tags || []) {
+      const pill = tagRow.createSpan("sx-detail-tag-pill");
+      pill.createSpan().setText("#" + tg);
+      const rm = pill.createSpan("sx-tag-rm");
+      rm.setText("×");
+      rm.addEventListener("click", () => {
+        void this.store.update(t.id, { tags: (t.tags || []).filter((x) => x !== tg) });
+      });
+    }
+    const tagInput = tagRow.createEl("input", { cls: "sx-tag-input", type: "text", placeholder: "+ 标签" });
+    tagInput.addEventListener("keydown", (ev) => {
+      if (isImeEvent(ev)) return;
+      if (ev.key === "Enter") {
+        const clean = tagInput.value.trim().replace(/^#+/, "").replace(/\s+/g, "");
+        if (clean && !(t.tags || []).includes(clean)) {
+          void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
+        }
+        tagInput.value = "";
+      }
+    });
+
+    el.createDiv("sx-detail-label").setText("备注");
+    const note = el.createEl("textarea", { cls: "sx-detail-note" });
     note.value = t.note.join("\n");
-    note.addEventListener("change", () => this.store.update(t.id, { note: note.value.split(/\r?\n/).filter((x) => x.trim()) }));
+    let noteTimer: number | null = null;
+    let noteDirty = false;
+    const flushNote = async (emit = false) => {
+      if (noteTimer !== null) {
+        window.clearTimeout(noteTimer);
+        noteTimer = null;
+      }
+      if (!noteDirty) return;
+      noteDirty = false;
+      const nextNote = note.value.split(/\r?\n/).filter((x) => x.trim());
+      if (nextNote.join("\n") !== t.note.join("\n")) {
+        await this.store.update(t.id, { note: nextNote }, emit);
+      }
+    };
+    this.pendingDetailFlush = () => flushNote(false);
+    note.addEventListener("input", () => {
+      noteDirty = true;
+      if (noteTimer !== null) window.clearTimeout(noteTimer);
+      noteTimer = window.setTimeout(() => void flushNote(false), 600);
+    });
+    note.addEventListener("blur", () => {
+      void flushNote(true);
+    });
 
-    el.createDiv("sx-detail-label").setText("子任务");
-    for (const c of t.children) {
-      const r = el.createDiv("sx-subtask");
+    const subHead = el.createDiv("sx-detail-subhead");
+    subHead.createDiv("sx-detail-label").setText("子任务");
+    if (t.children.length) {
+      const done = t.children.filter((c) => c.status !== " ").length;
+      subHead.createSpan("sx-col-count").setText(`${done}/${t.children.length}`);
+    }
+
+    const renderDetailSub = (c: TaskNode) => {
+      const r = el.createDiv("sx-subtask" + (c.status !== " " ? " is-done" : ""));
       const cb = r.createEl("input", { type: "checkbox" });
       cb.checked = c.status !== " ";
-      cb.addEventListener("change", () => this.store.toggle(c.id));
+      cb.addEventListener("change", () => void this.store.toggle(c.id));
       const ti = r.createEl("input", { type: "text", value: c.title });
-      ti.addEventListener("change", () => this.store.update(c.id, { title: ti.value }));
+      ti.addEventListener("change", () => {
+        if (ti.value.trim()) void this.store.update(c.id, { title: ti.value.trim() });
+        else ti.value = c.title;
+      });
       const del = r.createEl("button", { text: "×" });
-      del.addEventListener("click", () => this.store.remove(c.id));
+      del.addEventListener("click", () => void this.store.remove(c.id));
+    };
+    const openDetailSubs = t.children.filter((c) => c.status === " ");
+    const doneDetailSubs = t.children.filter((c) => c.status !== " ");
+    for (const c of openDetailSubs) renderDetailSub(c);
+    if (doneDetailSubs.length) {
+      const dKey = "detail:" + t.id;
+      const showDone = this.expandedDoneSubs.has(dKey);
+      const tog = el.createDiv("sx-sub-done-toggle sx-sub-done-detail");
+      setIcon(tog.createSpan("sx-done-chev"), showDone ? "chevron-down" : "chevron-right");
+      tog.createSpan().setText(`已完成子任务 (${doneDetailSubs.length})`);
+      tog.addEventListener("click", () => {
+        if (this.expandedDoneSubs.has(dKey)) this.expandedDoneSubs.delete(dKey);
+        else this.expandedDoneSubs.add(dKey);
+        this.render();
+      });
+      if (showDone) {
+        for (const c of doneDetailSubs) renderDetailSub(c);
+      }
     }
-    const addSub = el.createEl("input", { cls: "sx-quickadd", type: "text", placeholder: "＋ 添加子任务" });
+
+    const addSubBox = el.createDiv("sx-quickadd-box sx-sub-add-box");
+    setIcon(addSubBox.createSpan("sx-quickadd-ic"), "plus");
+    const addSub = addSubBox.createEl("input", { cls: "sx-sub-add", type: "text", placeholder: "" });
     addSub.addEventListener("keydown", async (ev) => {
-      if ((ev as KeyboardEvent).key === "Enter" && addSub.value.trim()) {
+      if (isImeEvent(ev)) return;
+      if (ev.key === "Enter" && addSub.value.trim()) {
+        ev.preventDefault();
+        this.focusSubtaskInput = true;
         await this.store.addTask(list.name, addSub.value.trim(), t.id);
         addSub.value = "";
       }
     });
 
     const btns = el.createDiv("sx-detail-btns");
-    btns.createEl("button", { cls: "sx-btn-primary", text: t.status === " " ? "完成" : "重新打开" }).addEventListener("click", () => this.store.toggle(t.id));
-    if (t.status === " ") btns.createEl("button", { cls: "sx-btn", text: "失败" }).addEventListener("click", () => this.store.toggle(t.id, true));
+    btns.createEl("button", { cls: "sx-btn-primary", text: t.status === " " ? "完成" : "重新打开" }).addEventListener("click", () => void this.store.toggle(t.id));
+    if (t.status === " ") btns.createEl("button", { cls: "sx-btn", text: "失败" }).addEventListener("click", () => void this.store.toggle(t.id, true));
+    btns.createEl("button", { cls: "sx-btn", text: "打开文件" }).addEventListener("click", () => this.openFile(list.path));
     btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: "删除" }).addEventListener("click", async () => {
       await this.store.remove(t.id);
       this.selectedId = null;
       this.render();
+      new Notice("已删除");
     });
-    btns.createEl("button", { cls: "sx-btn", text: "打开文件" }).addEventListener("click", () => this.openFile(list.path));
-  }
-
-  // ---------- 辅助 ----------
-
-  /** 清单主颜色选择器（与时光序一致：圆圈颜色代表清单） */
-  private showColorPicker(ev: MouseEvent, listName: string) {
-    const names: Record<string, string> = { green: "绿", blue: "蓝", purple: "紫", orange: "橙", teal: "青", pink: "粉", amber: "黄", rose: "玫红", indigo: "棕", cyan: "灰" };
-    document.querySelectorAll(".sx-colorpop").forEach((e) => e.remove());
-    const pop = document.body.createDiv("sx-colorpop");
-    pop.createDiv("sx-colorpop-title").setText(`「${listName}」的清单颜色`);
-    const cur = this.store.colorOf(listName);
-    for (const c of PALETTE) {
-      const taken = this.store.lists.filter((l) => l.name !== listName && this.store.colorOf(l.name) === c).map((l) => l.name);
-      const b = pop.createEl("button", { cls: "sx-color-dot c-" + c + (c === cur ? " is-on" : ""), title: (names[c] || c) + (taken.length ? `（已被「${taken.join("、")}」使用）` : "") });
-      b.addEventListener("click", async () => {
-        pop.remove();
-        await this.store.setListColor(listName, c);
-        this.render();
-      });
-    }
-    // 关闭时机：延迟注册，避免“点菜单项”的同一个点击事件冒泡到 body 时把刚弹出的选色器立刻关掉
-    setTimeout(() => {
-      const close = (e: MouseEvent) => {
-        if (!pop.isConnected) return document.body.removeEventListener("mousedown", close);
-        if (!pop.contains(e.target as Node)) {
-          pop.remove();
-          document.body.removeEventListener("mousedown", close);
-        }
-      };
-      document.body.addEventListener("mousedown", close);
-    }, 0);
-    const r = { x: ev.clientX, y: ev.clientY };
-    pop.style.left = `${Math.min(r.x, window.innerWidth - 240)}px`;
-    pop.style.top = `${Math.min(r.y, window.innerHeight - 60)}px`;
   }
 
   private openFile(path: string) {
+    if (!path) return;
     const f = this.app.vault.getAbstractFileByPath(path);
     if (f) this.app.workspace.getLeaf(false).openFile(f as any);
   }
 
   private promptNewList() {
-    const input = document.createElement("input");
-    input.type = "text";
-    input.placeholder = "清单名称";
-    const modal = document.createElement("div");
-    modal.addClass("sx-prompt");
-    modal.appendChild(input);
-    document.body.appendChild(modal);
-    input.focus();
-    const done = async () => {
-      const name = input.value.trim();
-      modal.remove();
-      if (name) {
+    new TextPromptModal(this.app, {
+      title: "新建清单",
+      onSubmit: async (name) => {
         if (this.store.list(name)) {
           new Notice(`已存在清单「${name}」`);
           return;
         }
         await this.store.addList(name);
-      }
-    };
-    input.addEventListener("keydown", (ev) => {
-      if ((ev as KeyboardEvent).key === "Enter") done();
-      if ((ev as KeyboardEvent).key === "Escape") modal.remove();
-    });
-    input.addEventListener("blur", () => setTimeout(() => modal.isConnected && modal.remove(), 200));
+        new Notice(`已创建「${name}」`);
+      },
+    }).open();
   }
 
   private promptRenameList(oldName: string) {
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = oldName;
-    const modal = document.createElement("div");
-    modal.addClass("sx-prompt");
-    modal.appendChild(input);
-    document.body.appendChild(modal);
-    input.focus();
-    input.select();
-    input.addEventListener("keydown", async (ev) => {
-      if ((ev as KeyboardEvent).key === "Enter") {
-        const name = input.value.trim();
-        modal.remove();
-        if (name && name !== oldName) {
-          const target = this.store.list(name);
-          if (target) {
-            new Notice(`已存在清单「${name}」`);
-            return;
-          }
-          await this.store.renameList(oldName, name);
+    new TextPromptModal(this.app, {
+      title: `重命名「${oldName}」`,
+      initial: oldName,
+      onSubmit: async (name) => {
+        if (name === oldName) return;
+        if (this.store.list(name)) {
+          new Notice(`已存在清单「${name}」`);
+          return;
         }
-      }
-      if ((ev as KeyboardEvent).key === "Escape") modal.remove();
-    });
-    input.addEventListener("blur", () => setTimeout(() => modal.isConnected && modal.remove(), 200));
-  }
-}
-
-/** 月历条带配色：已完成绿、失败灰、紧急红、重要橙、普通按清单色 */
-function barClass(t: TaskNode): string {
-  if (t.status === "x") return " is-done";
-  if (t.status === "-") return " is-fail";
-  if (t.urgent) return " is-urgent";
-  if (t.important) return " is-important";
-  return "";
-}
-
-/** 月历添加事项弹窗：选清单 + 填标题（任何位置新增都能先定清单归属） */
-class AddTaskModal extends Modal {
-  constructor(app: any, private store: TaskStore, private dateStr: string, private onDone: () => void) {
-    super(app);
-  }
-  onOpen() {
-    this.contentEl.empty();
-    this.contentEl.addClass("sx-addmodal");
-    this.titleEl.setText(`${this.dateStr} 添加事项`);
-    const row = this.contentEl.createDiv("sx-detail-row");
-    row.createSpan("sx-detail-label-inline").setText("清单");
-    const sel = row.createEl("select");
-    for (const l of this.store.lists) sel.createEl("option", { value: l.name, text: l.name });
-    const input = this.contentEl.createEl("input", { cls: "sx-addmodal-input", type: "text", placeholder: "事项标题（支持：明天 / 周五 / 每月 / 重要）" });
-    const submit = async () => {
-      const v = input.value.trim();
-      if (!v) return;
-      await this.store.addTask(sel.value, `${v} ${this.dateStr}`);
-      new Notice(`已添加到「${sel.value}」`);
-      this.close();
-      this.onDone();
-    };
-    input.addEventListener("keydown", (ev) => {
-      if ((ev as KeyboardEvent).key === "Enter") submit();
-    });
-    const btns = this.contentEl.createDiv("sx-detail-btns");
-    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
-    btns.createEl("button", { cls: "sx-btn-primary", text: "添加" }).addEventListener("click", submit);
-    setTimeout(() => input.focus(), 50);
-  }
-  onClose() {
-    this.contentEl.empty();
+        await this.store.renameList(oldName, name);
+        if (this.activeListName === oldName) this.activeListName = name;
+        if (this.quadListFilter === oldName) this.quadListFilter = name;
+        if (this.lastAddList === oldName) this.lastAddList = name;
+        new Notice(`已重命名为「${name}」`);
+      },
+    }).open();
   }
 }

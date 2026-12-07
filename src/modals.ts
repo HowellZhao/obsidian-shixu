@@ -1,0 +1,415 @@
+// 统一弹窗组件 v4.0：时光序风格精致「新建事项」弹窗（快捷日期胶囊+四象限一键选择+备注+自然语言解析）、文本输入、删除确认、清单外观选择器
+import { App, Modal, Notice, setIcon } from "obsidian";
+import { addDays, fmtDate, humanDate, humanRepeat, parseDate, parseSmartInput, today } from "./dates";
+import { LIST_ICONS, PALETTE, TaskStore } from "./store";
+
+export function isImeEvent(ev: KeyboardEvent): boolean {
+  return ev.isComposing || (ev as any).keyCode === 229;
+}
+
+/** 渲染智能解析实时预览标签（仅在用户输入了可识别关键词时浮现） */
+export function renderSmartPreview(container: HTMLElement, raw: string) {
+  container.empty();
+  const v = raw.trim();
+  if (!v) {
+    container.style.display = "none";
+    return;
+  }
+  const p = parseSmartInput(v);
+  const chips: { text: string; cls: string }[] = [];
+  if (p.due) chips.push({ text: `📅 ${humanDate(p.due)}`, cls: "sx-chip-date" });
+  if (p.time) chips.push({ text: `⏰ ${p.time}`, cls: "sx-chip-time" });
+  if (p.repeat) chips.push({ text: `🔁 ${humanRepeat(p.repeat)}`, cls: "sx-chip-repeat" });
+  if (p.important && p.urgent) chips.push({ text: "重要且紧急", cls: "sx-chip-q1" });
+  else if (p.important) chips.push({ text: "重要", cls: "sx-chip-q2" });
+  else if (p.urgent) chips.push({ text: "紧急", cls: "sx-chip-q3" });
+  for (const tag of p.tags) chips.push({ text: `#${tag}`, cls: "sx-chip-tag" });
+
+  if (!chips.length) {
+    container.style.display = "none";
+    return;
+  }
+  container.style.display = "flex";
+  for (const c of chips) {
+    container.createSpan("sx-smart-chip " + c.cls).setText(c.text);
+  }
+}
+
+export class TextPromptModal extends Modal {
+  constructor(
+    app: App,
+    private opts: {
+      title: string;
+      placeholder?: string;
+      initial?: string;
+      confirmText?: string;
+      onSubmit: (value: string) => void | Promise<void>;
+    }
+  ) {
+    super(app);
+  }
+
+  onOpen() {
+    this.contentEl.empty();
+    this.contentEl.addClass("sx-modal");
+    this.titleEl.setText(this.opts.title);
+
+    const input = this.contentEl.createEl("input", {
+      cls: "sx-modal-input",
+      type: "text",
+      placeholder: this.opts.placeholder || "",
+      value: this.opts.initial || "",
+    });
+
+    const submit = async () => {
+      const v = input.value.trim();
+      if (!v) return;
+      this.close();
+      await this.opts.onSubmit(v);
+    };
+
+    input.addEventListener("keydown", (ev) => {
+      if (isImeEvent(ev)) return;
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        void submit();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        this.close();
+      }
+    });
+
+    const btns = this.contentEl.createDiv("sx-modal-btns");
+    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
+    btns.createEl("button", { cls: "sx-btn-primary", text: this.opts.confirmText || "确定" }).addEventListener("click", () => void submit());
+
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 30);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+export class ConfirmModal extends Modal {
+  constructor(
+    app: App,
+    private opts: {
+      title: string;
+      message: string;
+      confirmText?: string;
+      danger?: boolean;
+      onConfirm: () => void | Promise<void>;
+    }
+  ) {
+    super(app);
+  }
+
+  onOpen() {
+    this.contentEl.empty();
+    this.contentEl.addClass("sx-modal");
+    this.titleEl.setText(this.opts.title);
+    this.contentEl.createDiv("sx-modal-msg").setText(this.opts.message);
+
+    const btns = this.contentEl.createDiv("sx-modal-btns");
+    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
+    const okBtn = btns.createEl("button", {
+      cls: this.opts.danger ? "sx-btn sx-btn-danger-solid" : "sx-btn-primary",
+      text: this.opts.confirmText || "确定",
+    });
+    okBtn.addEventListener("click", async () => {
+      this.close();
+      await this.opts.onConfirm();
+    });
+    setTimeout(() => okBtn.focus(), 30);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+/** 仿时光序：清单图标与主题色自定义弹窗（含实时预览、16 图标、12 主题色） */
+export class ListAppearanceModal extends Modal {
+  constructor(app: App, private store: TaskStore, private listName: string) {
+    super(app);
+  }
+
+  onOpen() {
+    this.contentEl.empty();
+    this.contentEl.classList.add("sx-modal", "sx-appear-modal");
+    this.titleEl.setText("清单外观");
+
+    let selColor = this.store.colorOf(this.listName);
+    let selIcon = this.store.iconOf(this.listName);
+
+    const colorNames: Record<string, string> = {
+      blue: "湖蓝", green: "翠绿", purple: "紫罗兰", orange: "暖橙",
+      teal: "青碧", rose: "玫红", indigo: "靛蓝", amber: "琥珀",
+      pink: "樱粉", sky: "天青", emerald: "森绿", slate: "雅灰",
+    };
+
+    const preview = this.contentEl.createDiv("sx-appear-preview");
+    const renderPreview = () => {
+      preview.empty();
+      const badge = preview.createDiv("sx-appear-badge c-" + selColor);
+      setIcon(badge, selIcon);
+      const info = preview.createDiv("sx-appear-info");
+      info.createDiv("sx-appear-name").setText(this.listName);
+      info.createDiv("sx-appear-sub").setText(`主题色：${colorNames[selColor] || selColor}`);
+    };
+    renderPreview();
+
+    this.contentEl.createDiv("sx-appear-sec-title").setText("主题色");
+    const colorGrid = this.contentEl.createDiv("sx-appear-colors");
+    const colorBtns: { c: string; el: HTMLButtonElement }[] = [];
+    for (const c of PALETTE) {
+      const taken = this.store.lists.filter((l) => l.name !== this.listName && this.store.colorOf(l.name) === c).map((l) => l.name);
+      const b = colorGrid.createEl("button", {
+        cls: "sx-appear-swatch c-" + c + (c === selColor ? " is-on" : ""),
+        title: (colorNames[c] || c) + (taken.length ? `（已用于「${taken.join("、")}」）` : ""),
+      });
+      b.setText(c === selColor ? "✓" : "");
+      b.addEventListener("click", () => {
+        selColor = c;
+        for (const item of colorBtns) {
+          item.el.toggleClass("is-on", item.c === selColor);
+          item.el.setText(item.c === selColor ? "✓" : "");
+        }
+        iconGrid.className = "sx-appear-icons c-" + selColor;
+        renderPreview();
+      });
+      colorBtns.push({ c, el: b });
+    }
+
+    this.contentEl.createDiv("sx-appear-sec-title").setText("图标");
+    const iconGrid = this.contentEl.createDiv("sx-appear-icons c-" + selColor);
+    const iconBtns: { id: string; el: HTMLButtonElement }[] = [];
+    for (const ic of LIST_ICONS) {
+      const b = iconGrid.createEl("button", {
+        cls: "sx-appear-icon-btn" + (ic.id === selIcon ? " is-on" : ""),
+        title: ic.label,
+      });
+      setIcon(b, ic.id);
+      b.addEventListener("click", () => {
+        selIcon = ic.id;
+        for (const item of iconBtns) item.el.toggleClass("is-on", item.id === selIcon);
+        renderPreview();
+      });
+      iconBtns.push({ id: ic.id, el: b });
+    }
+
+    const btns = this.contentEl.createDiv("sx-modal-btns");
+    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
+    btns.createEl("button", { cls: "sx-btn-primary", text: "应用" }).addEventListener("click", async () => {
+      await this.store.setListAppearance(this.listName, selColor, selIcon);
+      this.close();
+    });
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+/** 仿时光序旗舰级「新建事项」弹窗：一屏直达标题、备注、快捷日期、时间、四象限、清单、重复与标签 */
+export class AddTaskModal extends Modal {
+  constructor(
+    app: App,
+    private store: TaskStore,
+    private opts: {
+      dateStr?: string;
+      timeStr?: string;
+      repeat?: string;
+      important?: boolean;
+      urgent?: boolean;
+      defaultList?: string | null;
+      defaultTag?: string | null;
+      onDone?: (listName: string) => void;
+    }
+  ) {
+    super(app);
+  }
+
+  onOpen() {
+    this.contentEl.empty();
+    this.contentEl.classList.add("sx-modal", "sx-addmodal");
+    this.titleEl.setText("新建事项");
+
+    // 1. 标题与备注输入卡片（无干扰极简输入）
+    const editorCard = this.contentEl.createDiv("sx-add-editor-card");
+    const input = editorCard.createEl("input", {
+      cls: "sx-add-title-inp",
+      type: "text",
+      placeholder: "",
+    });
+    const preview = editorCard.createDiv("sx-smart-preview");
+    preview.style.display = "none";
+    input.addEventListener("input", () => renderSmartPreview(preview, input.value));
+
+    const noteArea = editorCard.createEl("textarea", {
+      cls: "sx-add-note-inp",
+      placeholder: "备注（可选）",
+    });
+
+    // 2. 快捷日期胶囊 + 精准日期/时间
+    const nowStr = today();
+    const nowDate = parseDate(nowStr)!;
+    const tmrStr = fmtDate(addDays(nowDate, 1));
+    const afterTmrStr = fmtDate(addDays(nowDate, 2));
+    const nextMonStr = fmtDate(addDays(nowDate, (8 - nowDate.getDay()) % 7 || 7));
+
+    let curDate = this.opts.dateStr ?? "";
+
+    const dateSection = this.contentEl.createDiv("sx-add-sec");
+    dateSection.createDiv("sx-add-sec-lbl").setText("日期与时间");
+
+    const quickDates = dateSection.createDiv("sx-add-pills");
+    const datePresets = [
+      { label: "今天", val: nowStr },
+      { label: "明天", val: tmrStr },
+      { label: "后天", val: afterTmrStr },
+      { label: "下周一", val: nextMonStr },
+      { label: "无日期", val: "" },
+    ];
+    const presetBtns: { val: string; el: HTMLButtonElement }[] = [];
+
+    const dtRow = dateSection.createDiv("sx-add-row");
+    const dueInput = dtRow.createEl("input", { cls: "sx-add-field", type: "date", value: curDate });
+    const timeInput = dtRow.createEl("input", { cls: "sx-add-field", type: "time", value: this.opts.timeStr || "" });
+
+    const syncDatePills = () => {
+      for (const p of presetBtns) p.el.toggleClass("is-on", p.val === curDate);
+    };
+
+    for (const p of datePresets) {
+      const b = quickDates.createEl("button", { cls: "sx-add-pill", text: p.label });
+      b.addEventListener("click", () => {
+        curDate = p.val;
+        dueInput.value = curDate;
+        syncDatePills();
+      });
+      presetBtns.push({ val: p.val, el: b });
+    }
+    dueInput.addEventListener("change", () => {
+      curDate = dueInput.value;
+      syncDatePills();
+    });
+    syncDatePills();
+
+    // 3. 四象限优先级一键胶囊
+    let important = !!this.opts.important;
+    let urgent = !!this.opts.urgent;
+
+    const priSection = this.contentEl.createDiv("sx-add-sec");
+    priSection.createDiv("sx-add-sec-lbl").setText("优先级");
+    const priPills = priSection.createDiv("sx-add-pills");
+    const priOpts = [
+      { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
+      { label: "重要", imp: true, urg: false, cls: "is-q2" },
+      { label: "紧急", imp: false, urg: true, cls: "is-q3" },
+      { label: "普通", imp: false, urg: false, cls: "is-q4" },
+    ];
+    const priBtns: { imp: boolean; urg: boolean; el: HTMLButtonElement }[] = [];
+    const syncPri = () => {
+      for (const x of priBtns) x.el.toggleClass("is-on", x.imp === important && x.urg === urgent);
+    };
+    for (const o of priOpts) {
+      const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` });
+      b.createSpan("sx-pri-dot");
+      b.createSpan().setText(o.label);
+      b.addEventListener("click", () => {
+        important = o.imp;
+        urgent = o.urg;
+        syncPri();
+      });
+      priBtns.push({ imp: o.imp, urg: o.urg, el: b });
+    }
+    syncPri();
+
+    // 4. 清单 · 重复 · 标签
+    const metaSection = this.contentEl.createDiv("sx-add-sec");
+    metaSection.createDiv("sx-add-sec-lbl").setText("清单与重复");
+    const metaRow = metaSection.createDiv("sx-add-row");
+
+    const sel = metaRow.createEl("select", { cls: "sx-add-field" });
+    for (const l of this.store.lists) sel.createEl("option", { value: l.name, text: l.name });
+    if (this.opts.defaultList && this.store.list(this.opts.defaultList)) {
+      sel.value = this.opts.defaultList;
+    }
+
+    const rep = metaRow.createEl("select", { cls: "sx-add-field" });
+    const repOpts = ["", "every day", "every weekday", "every week", "every month", "every year"];
+    for (const o of repOpts) rep.createEl("option", { value: o, text: o ? humanRepeat(o) : "不重复" });
+    if (this.opts.repeat && repOpts.includes(this.opts.repeat)) rep.value = this.opts.repeat;
+
+    const tagInp = metaRow.createEl("input", {
+      cls: "sx-add-field sx-add-tag-inp",
+      type: "text",
+      placeholder: "#标签",
+      value: this.opts.defaultTag ? `#${this.opts.defaultTag}` : "",
+    });
+
+    const submit = async () => {
+      const v = input.value.trim();
+      if (!v) {
+        input.focus();
+        return;
+      }
+      const listName = sel.value || this.store.lists[0]?.name;
+      if (!listName) return;
+
+      const extraTags = tagInp.value
+        .split(/[\s,，]+/)
+        .map((x) => x.replace(/^#+/, "").trim())
+        .filter(Boolean);
+      const noteLines = noteArea.value
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+
+      await this.store.addTask(listName, v, undefined, {
+        due: dueInput.value || null,
+        time: timeInput.value || null,
+        repeat: rep.value || null,
+        important,
+        urgent,
+        tags: extraTags.length ? extraTags : undefined,
+        note: noteLines.length ? noteLines : undefined,
+      });
+      new Notice(`已添加到「${listName}」`);
+      this.close();
+      this.opts.onDone?.(listName);
+    };
+
+    input.addEventListener("keydown", (ev) => {
+      if (isImeEvent(ev)) return;
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        void submit();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        this.close();
+      }
+    });
+    noteArea.addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+        ev.preventDefault();
+        void submit();
+      }
+    });
+
+    const btns = this.contentEl.createDiv("sx-modal-btns");
+    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
+    btns.createEl("button", { cls: "sx-btn-primary", text: "创建事项" }).addEventListener("click", () => void submit());
+
+    setTimeout(() => input.focus(), 30);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}

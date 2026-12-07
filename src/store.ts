@@ -1,8 +1,10 @@
-// 数据层：Markdown ↔ 任务树，所有写入都是整文件替换
+// 数据层：Markdown ↔ 任务树，稳定运行时 UID、YAML Frontmatter 无损保留、#标签、清单图标与主题色、手动拖拽排序、批量操作与撤销栈
 import { App, Events, TFile, normalizePath } from "obsidian";
-import { nextOccurrence, parseSmartInput, today, overdueDays } from "./dates";
+import { diffDays, nextOccurrence, overdueDays, parseSmartInput, today } from "./dates";
 
 export type TaskStatus = " " | "x" | "-";
+export type SortMode = "smart" | "time" | "manual";
+export type BoardLayout = "list" | "kanban";
 
 export interface TaskNode {
   title: string;
@@ -13,24 +15,45 @@ export interface TaskNode {
   important: boolean;
   urgent: boolean;
   completedAt: string | null;
-  /** 累计顺延天数（自动顺延后保留“已顺延 N 天”的历史） */
   postponed: number;
+  tags: string[];
   note: string[];
   children: TaskNode[];
-  id: string; // 运行时：文件内前序遍历序号
+  id: string;
 }
 
 export interface ListInfo {
   name: string;
   path: string;
+  frontmatter: string;
+  preamble: string;
   tasks: TaskNode[];
+}
+
+export interface AddTaskDefaults {
+  due?: string | null;
+  time?: string | null;
+  repeat?: string | null;
+  important?: boolean;
+  urgent?: boolean;
+  tags?: string[];
+  note?: string[];
+}
+
+interface UndoEntry {
+  label: string;
+  snapshots: { path: string; name: string; content: string }[];
 }
 
 const FIELD_RE = /\[(重要|紧急)::\s*(是|true|yes|1)\]/g;
 const POSTPONE_RE = /\[顺延::\s*(\d+)\]/;
-const EMOJI_FIELDS = ["📅", "⏰", "🔁", "✅", "❌"];
 
-function blankNode(): TaskNode {
+let _uidSeq = 1;
+export function nextUid(): string {
+  return `sx_${_uidSeq++}`;
+}
+
+export function blankNode(): TaskNode {
   return {
     title: "",
     status: " ",
@@ -41,13 +64,21 @@ function blankNode(): TaskNode {
     urgent: false,
     completedAt: null,
     postponed: 0,
+    tags: [],
     note: [],
     children: [],
-    id: "",
+    id: nextUid(),
   };
 }
 
-/** 解析 `- [ ] 标题 📅 2026-12-05 ⏰ 09:30 🔁 every month [重要::是] ✅ 2026-12-05` */
+/** 从文本顶部拆分 YAML Frontmatter 与正文 */
+export function splitFrontmatter(text: string): { frontmatter: string; body: string } {
+  const m = /^(---\r?\n[\s\S]*?\r?\n---\r?\n?)/.exec(text);
+  if (!m) return { frontmatter: "", body: text };
+  return { frontmatter: m[1], body: text.slice(m[1].length) };
+}
+
+/** 解析 `- [ ] 标题 #标签 📅 2026-12-05 ⏰ 09:30 🔁 every month [重要::是] ✅ 2026-12-05` */
 export function parseTaskLine(line: string): TaskNode | null {
   const m = /^(\s*)-\s?(?:\[([ xX-])\]\s?)?(.*)$/.exec(line);
   if (!m) return null;
@@ -65,6 +96,7 @@ export function parseTaskLine(line: string): TaskNode | null {
   rest = rest.replace(FIELD_RE, "");
   node.important = !!fields["重要"];
   node.urgent = !!fields["紧急"];
+
   const pm = POSTPONE_RE.exec(rest);
   if (pm) {
     node.postponed = Number(pm[1]) || 0;
@@ -77,28 +109,47 @@ export function parseTaskLine(line: string): TaskNode | null {
     node.due = `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
     rest = rest.replace(dm[0], "");
   }
+
   const tm = /⏰\s*(\d{1,2}:\d{2})/.exec(rest);
   if (tm) {
     node.time = tm[1].padStart(5, "0");
     rest = rest.replace(tm[0], "");
   }
-  const rm = /🔁\s*([^📅⏰✅❌]+)/.exec(rest);
-  if (rm) {
-    node.repeat = rm[1].trim();
-    rest = rest.replace(rm[0], "");
+
+  const rmStd = /🔁\s*(every\s+(?:\d+\s+)?(?:day|weekday|week|month|year)s?)\b/i.exec(rest);
+  if (rmStd) {
+    node.repeat = rmStd[1].trim().toLowerCase();
+    rest = rest.replace(rmStd[0], "");
+  } else {
+    const rmFallback = /🔁\s*([^📅⏰✅❌\[]+)/.exec(rest);
+    if (rmFallback) {
+      node.repeat = rmFallback[1].trim();
+      rest = rest.replace(rmFallback[0], "");
+    }
   }
+
   const cm = /✅\s*(\d{4}-\d{1,2}-\d{1,2})/.exec(rest);
   if (cm) {
     const p = cm[1].split("-");
     node.completedAt = `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
     rest = rest.replace(cm[0], "");
   }
+
   const fm2 = /❌\s*(\d{4}-\d{1,2}-\d{1,2})/.exec(rest);
   if (fm2) {
     const p = fm2[1].split("-");
     node.completedAt = `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
     rest = rest.replace(fm2[0], "");
   }
+
+  // 解析原生 Obsidian #标签（空格或行首触发，不影响 [[笔记#章节]]）
+  const tags: string[] = [];
+  rest = rest.replace(/(?:^|\s)#([\u4e00-\u9fa5a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag) => {
+    if (!tags.includes(tag)) tags.push(tag);
+    return " ";
+  });
+  node.tags = tags;
+
   node.title = rest.replace(/\s+/g, " ").trim();
   return node;
 }
@@ -106,6 +157,9 @@ export function parseTaskLine(line: string): TaskNode | null {
 export function serializeTask(t: TaskNode, indent = 0): string {
   const pad = "  ".repeat(indent);
   let s = `${pad}- [${t.status}] ${t.title}`;
+  if (t.tags && t.tags.length) {
+    for (const tag of t.tags) s += ` #${tag}`;
+  }
   if (t.due) s += ` 📅 ${t.due}`;
   if (t.time) s += ` ⏰ ${t.time}`;
   if (t.repeat) s += ` 🔁 ${t.repeat}`;
@@ -119,19 +173,18 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   return lines.join("\n");
 }
 
-/** 把 Markdown 文本解析为任务树；非任务行忽略，缩进 > 行归为上一个任务的备注。id = 前缀 + 文件内序号，保证跨清单唯一 */
-export function parseMarkdown(text: string, idPrefix = ""): TaskNode[] {
+export function parseMarkdown(text: string, idPrefix?: string): TaskNode[] {
   const roots: TaskNode[] = [];
   const stack: { node: TaskNode; indent: number }[] = [];
   let last: { node: TaskNode; indent: number } | null = null;
-  let counter = 0;
 
   for (const rawLine of text.split(/\r?\n/)) {
     if (!rawLine.trim()) {
       last = null;
       continue;
     }
-    const indent = rawLine.match(/^\s*/)![0].length;
+    const leadingMatch = /^[\t ]*/.exec(rawLine)!;
+    const indent = leadingMatch[0].replace(/\t/g, "  ").length;
     if (/^\s*>\s?/.test(rawLine)) {
       if (last) last.node.note.push(rawLine.replace(/^\s*>\s?/, ""));
       continue;
@@ -146,19 +199,21 @@ export function parseMarkdown(text: string, idPrefix = ""): TaskNode[] {
     else roots.push(node);
     stack.push({ node, indent });
     last = { node, indent };
-    void counter++;
   }
-  // 分配运行时 id
-  let i = 0;
-  const walk = (n: TaskNode) => {
-    n.id = idPrefix + i++;
-    n.children.forEach(walk);
-  };
-  roots.forEach(walk);
+
+  if (idPrefix !== undefined) {
+    let i = 0;
+    const walk = (n: TaskNode) => {
+      n.id = idPrefix + i++;
+      n.children.forEach(walk);
+    };
+    roots.forEach(walk);
+  }
   return roots;
 }
 
 export function serializeTasks(tasks: TaskNode[]): string {
+  if (!tasks.length) return "";
   return tasks.map((t) => serializeTask(t)).join("\n") + "\n";
 }
 
@@ -188,39 +243,69 @@ export function removeTask(tasks: TaskNode[], id: string): boolean {
   return false;
 }
 
+export function detachTask(tasks: TaskNode[], id: string): TaskNode | null {
+  for (let i = 0; i < tasks.length; i++) {
+    if (tasks[i].id === id) {
+      return tasks.splice(i, 1)[0];
+    }
+    const sub = detachTask(tasks[i].children, id);
+    if (sub) return sub;
+  }
+  return null;
+}
+
+export function findSiblingsOf(tasks: TaskNode[], target: TaskNode): TaskNode[] | null {
+  for (const t of tasks) {
+    if (t === target) return tasks;
+    const r = findSiblingsOf(t.children, target);
+    if (r) return r;
+  }
+  return null;
+}
+
 export interface ShixuSettings {
   folder: string;
   memoFolder: string;
+  defaultSection: string;
   hideDone: boolean;
-  /** 按视图记住“隐藏已完成”：tasks 清单类 / plan 日周 / month 月历 */
   hideDoneByView: { tasks: boolean; plan: boolean; month: boolean };
-  /** 事项排序：smart = 重要紧急程度优先、再到期时间；time = 到期时间优先、再重要紧急程度 */
-  sortMode: "smart" | "time";
-  /** 到期未完成的事项自动顺延到今天（保留下来的顺延天数记录在 [顺延::N]） */
+  sortMode: SortMode;
   autoPostpone: boolean;
   listOrder: string[];
   listColors: Record<string, string>;
+  listIcons: Record<string, string>;
+  boardLayout: BoardLayout;
+  daySpan: 1 | 3 | 7;
 }
 
 export const DEFAULT_LIST_ORDER = ["项目", "事业", "passion项目", "精进", "desert", "free", "投资计划", "家庭生活"];
 export const DEFAULT_SETTINGS: ShixuSettings = {
   folder: "时序/事项",
   memoFolder: "时序/备忘录",
+  defaultSection: "day",
   hideDone: false,
   hideDoneByView: { tasks: true, plan: true, month: false },
   sortMode: "smart",
   autoPostpone: true,
   listOrder: DEFAULT_LIST_ORDER,
   listColors: {},
+  listIcons: {},
+  boardLayout: "list",
+  daySpan: 3,
 };
 
-/** 重要紧急程度：3 重要且紧急 > 2 重要不紧急 > 1 紧急不重要 > 0 其它 */
 export function priorityOf(t: TaskNode): number {
   return (t.important ? 2 : 0) + (t.urgent ? 1 : 0);
 }
 
-/** 智能排序：未完成在前 → 重要紧急程度高在前 → 到期早在前（无日期最后）→ 时间在前 */
-export function smartSort<T extends { task: TaskNode }>(rows: T[], mode: "smart" | "time" = "smart"): T[] {
+export function smartSort<T extends { task: TaskNode }>(rows: T[], mode: SortMode = "smart"): T[] {
+  if (mode === "manual") {
+    return [...rows].sort((a, b) => {
+      const sa = a.task.status === " " ? 0 : 1;
+      const sb = b.task.status === " " ? 0 : 1;
+      return sa - sb;
+    });
+  }
   return [...rows].sort((a, b) => {
     const ta = a.task, tb = b.task;
     const sa = ta.status === " " ? 0 : 1, sb = tb.status === " " ? 0 : 1;
@@ -238,17 +323,106 @@ export function smartSort<T extends { task: TaskNode }>(rows: T[], mode: "smart"
   });
 }
 
-/** 清单配色（与时光序一致：圆圈颜色代表所属清单） */
-export const PALETTE = ["green", "blue", "purple", "orange", "teal", "pink", "amber", "rose", "indigo", "cyan"];
+/** 12 色精致清单主题调色板（仿时光序） */
+export const PALETTE = ["blue", "green", "purple", "orange", "teal", "rose", "indigo", "amber", "pink", "sky", "emerald", "slate"];
+
+/** 16 个精选清单图标（仿时光序分类图标） */
+export const LIST_ICONS: { id: string; label: string }[] = [
+  { id: "folder", label: "文件夹" },
+  { id: "briefcase", label: "工作" },
+  { id: "rocket", label: "项目" },
+  { id: "target", label: "目标" },
+  { id: "book-open", label: "学习" },
+  { id: "home", label: "家庭" },
+  { id: "trending-up", label: "投资" },
+  { id: "flame", label: "热爱" },
+  { id: "heart", label: "健康" },
+  { id: "star", label: "收藏" },
+  { id: "compass", label: "探索" },
+  { id: "zap", label: "灵感" },
+  { id: "coffee", label: "生活" },
+  { id: "globe", label: "出行" },
+  { id: "award", label: "成就" },
+  { id: "layers", label: "通用" },
+];
+
+const FAKE_REPEAT_NAMES = new Set(["每天", "工作日", "每个工作日", "每周", "每月", "每年", "自定义"]);
 
 export class TaskStore extends Events {
   lists: ListInfo[] = [];
   saveSettings: () => Promise<void> = async () => {};
+  private undoStack: UndoEntry[] = [];
+  private selfWriteTimestamps = new Map<string, number>();
+
   constructor(public app: App, public getSettings: () => ShixuSettings) {
     super();
   }
 
-  /** 取清单颜色，未分配的按调色板自动分配并保存 */
+  get canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  get lastUndoLabel(): string {
+    return this.undoStack.length ? this.undoStack[this.undoStack.length - 1].label : "";
+  }
+
+  allTags(): { tag: string; count: number }[] {
+    const map = new Map<string, number>();
+    for (const l of this.lists) {
+      for (const t of l.tasks) {
+        if (t.status !== " ") continue;
+        for (const tag of t.tags || []) {
+          map.set(tag, (map.get(tag) || 0) + 1);
+        }
+      }
+    }
+    return [...map.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, "zh"));
+  }
+
+  isSelfWrite(path: string): boolean {
+    const ts = this.selfWriteTimestamps.get(normalizePath(path));
+    if (!ts) return false;
+    if (Date.now() - ts < 1200) return true;
+    this.selfWriteTimestamps.delete(normalizePath(path));
+    return false;
+  }
+
+  private markSelfWrite(path: string) {
+    this.selfWriteTimestamps.set(normalizePath(path), Date.now());
+  }
+
+  private formatListFile(list: ListInfo): string {
+    const pre = list.preamble ? list.preamble.trimEnd() + "\n\n" : "";
+    return `${list.frontmatter}# ${list.name}\n\n${pre}` + serializeTasks(list.tasks);
+  }
+
+  private pushUndo(label: string, lists: ListInfo[]) {
+    const unique = [...new Set(lists)];
+    const snapshots = unique.map((l) => ({
+      path: l.path,
+      name: l.name,
+      content: this.formatListFile(l),
+    }));
+    this.undoStack.push({ label, snapshots });
+    if (this.undoStack.length > 30) this.undoStack.shift();
+  }
+
+  async undo(): Promise<string | null> {
+    const entry = this.undoStack.pop();
+    if (!entry) return null;
+    for (const snap of entry.snapshots) {
+      this.markSelfWrite(snap.path);
+      const file = this.app.vault.getAbstractFileByPath(snap.path);
+      if (file instanceof TFile) await this.app.vault.modify(file, snap.content);
+      else await this.app.vault.create(snap.path, snap.content);
+    }
+    await this.load(false);
+    this.trigger("update");
+    return entry.label;
+  }
+
   colorOf(name: string): string {
     const s = this.getSettings();
     if (!s.listColors) s.listColors = {};
@@ -258,6 +432,30 @@ export class TaskStore extends Events {
       void this.saveSettings();
     }
     return s.listColors[name];
+  }
+
+  iconOf(name: string): string {
+    const s = this.getSettings();
+    if (s.listIcons && s.listIcons[name]) return s.listIcons[name];
+    // 根据常见中文清单名给出自然默认图标
+    if (/项目|工程|调试/.test(name)) return "rocket";
+    if (/事业|工作|办公/.test(name)) return "briefcase";
+    if (/学习|精进|阅读|书/.test(name)) return "book-open";
+    if (/家庭|生活|家/.test(name)) return "home";
+    if (/投资|理财|财务|股/.test(name)) return "trending-up";
+    if (/passion|热爱|兴趣/i.test(name)) return "flame";
+    if (/健康|运动|健身/.test(name)) return "heart";
+    return "folder";
+  }
+
+  async setListAppearance(name: string, color: string, icon: string) {
+    const s = this.getSettings();
+    if (!s.listColors) s.listColors = {};
+    if (!s.listIcons) s.listIcons = {};
+    s.listColors[name] = color;
+    s.listIcons[name] = icon;
+    await this.saveSettings();
+    this.trigger("update");
   }
 
   async setListColor(name: string, color: string) {
@@ -279,18 +477,35 @@ export class TaskStore extends Events {
 
   async moveList(name: string, delta: number) {
     const s = this.getSettings();
-    s.listOrder = (s.listOrder || []).filter((n) => n !== name);
-    const names = this.sortLists(this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder)).map((f) => f.basename);
+    const names = this.sortLists(
+      this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder)
+    ).map((f) => f.basename);
     const orig = names.indexOf(name);
     if (orig < 0) return;
+    const target = Math.max(0, Math.min(names.length - 1, orig + delta));
+    if (target === orig) return;
     names.splice(orig, 1);
-    let i = orig + delta;
-    if (i < 0) i = 0;
-    if (i >= names.length) i = names.length - 1;
-    names.splice(i, 0, name);
+    names.splice(target, 0, name);
     s.listOrder = names;
     await this.saveSettings();
-    await this.load();
+    await this.load(false);
+    this.trigger("update");
+  }
+
+  async reorderList(fromName: string, toName: string) {
+    if (fromName === toName) return;
+    const s = this.getSettings();
+    const names = this.sortLists(
+      this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder)
+    ).map((f) => f.basename);
+    const fromIdx = names.indexOf(fromName);
+    const toIdx = names.indexOf(toName);
+    if (fromIdx < 0 || toIdx < 0) return;
+    names.splice(fromIdx, 1);
+    names.splice(toIdx, 0, fromName);
+    s.listOrder = names;
+    await this.saveSettings();
+    await this.load(false);
     this.trigger("update");
   }
 
@@ -302,6 +517,7 @@ export class TaskStore extends Events {
     return normalizePath(this.getSettings().memoFolder || DEFAULT_SETTINGS.memoFolder);
   }
 
+
   private async ensureFolder() {
     const path = this.folder;
     if (!(await this.app.vault.adapter.exists(path))) {
@@ -309,31 +525,71 @@ export class TaskStore extends Events {
     }
     const files = this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === path);
     if (files.length === 0) {
-      await this.app.vault.create(normalizePath(`${path}/全部.md`), "# 全部\n\n");
+      const initPath = normalizePath(`${path}/收件箱.md`);
+      this.markSelfWrite(initPath);
+      await this.app.vault.create(initPath, "# 收件箱\n\n");
     }
   }
 
-  async load() {
+  async load(runAutoPostpone = true) {
     await this.ensureFolder();
     const files = this.sortLists(this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder));
+    const oldIdBySig = new Map<string, string>();
+    for (const l of this.lists) {
+      walkTasks(l.tasks, (t) => {
+        const sig = `${l.name}|${t.title}|${t.due || ""}|${t.status}`;
+        if (!oldIdBySig.has(sig)) oldIdBySig.set(sig, t.id);
+      });
+    }
+
     const lists: ListInfo[] = [];
     for (const f of files) {
       let text = "";
       try {
         text = await this.app.vault.read(f);
       } catch {
-        continue; // 文件刚被删除/同步替换，跳过本次
+        continue;
       }
-      const body = text.replace(/^#.*\n?/, "");
-      lists.push({ name: f.basename, path: f.path, tasks: parseMarkdown(body, `${lists.length}:`) });
+      const { frontmatter, body: afterFm } = splitFrontmatter(text);
+      const body = afterFm.replace(/^\s*#.*\r?\n?/, "");
+      // 保留首个任务行之前的普通说明/二级标题，避免插件写入时误删用户笔记
+      const bodyLines = body.split(/\r?\n/);
+      const firstTaskIdx = bodyLines.findIndex((ln) => /^\s*-\s?(?:\[[ xX-]\]\s?)?/.test(ln));
+      const preamble = firstTaskIdx > 0 ? bodyLines.slice(0, firstTaskIdx).join("\n").trim() : firstTaskIdx < 0 ? body.trim() : "";
+      const tasks = parseMarkdown(firstTaskIdx >= 0 ? bodyLines.slice(firstTaskIdx).join("\n") : "");
+      walkTasks(tasks, (t) => {
+        const sig = `${f.basename}|${t.title}|${t.due || ""}|${t.status}`;
+        const prev = oldIdBySig.get(sig);
+        if (prev) {
+          t.id = prev;
+          oldIdBySig.delete(sig);
+        }
+      });
+      lists.push({ name: f.basename, path: f.path, frontmatter, preamble, tasks });
     }
     this.lists = lists;
-    if (this.getSettings().autoPostpone !== false) await this.applyAutoPostpone();
+
+    const realNames = new Set(lists.map((l) => l.name));
+    const s = this.getSettings();
+    if (s.listColors) {
+      let cleaned = false;
+      for (const k of Object.keys(s.listColors)) {
+        if (FAKE_REPEAT_NAMES.has(k) && !realNames.has(k)) {
+          delete s.listColors[k];
+          cleaned = true;
+        }
+      }
+      if (cleaned) void this.saveSettings();
+    }
+
+    if (runAutoPostpone && this.getSettings().autoPostpone !== false) {
+      await this.applyAutoPostpone();
+    }
   }
 
-  /** 到期未完成的事项自动顺延到今天；顺延天数累计保存在 [顺延::N]，用于显示“已顺延 N 天” */
-  async applyAutoPostpone() {
+  async applyAutoPostpone(): Promise<number> {
     const now = today();
+    let totalCount = 0;
     for (const l of this.lists) {
       let changed = false;
       walkTasks(l.tasks, (t) => {
@@ -342,10 +598,41 @@ export class TaskStore extends Events {
           t.postponed = (t.postponed || 0) + days;
           t.due = now;
           changed = true;
+          totalCount++;
         }
       });
-      if (changed) await this.persist(l);
+      if (changed) await this.persist(l, false);
     }
+    if (totalCount > 0) this.trigger("update");
+    return totalCount;
+  }
+
+  async postponeAllOverdue(): Promise<number> {
+    const now = today();
+    const affected: ListInfo[] = [];
+    for (const l of this.lists) {
+      let has = false;
+      walkTasks(l.tasks, (t) => {
+        if (t.status === " " && t.due && t.due < now) has = true;
+      });
+      if (has) affected.push(l);
+    }
+    if (!affected.length) return 0;
+    this.pushUndo("全部过期事项顺延到今天", affected);
+    let count = 0;
+    for (const l of affected) {
+      walkTasks(l.tasks, (t) => {
+        if (t.status === " " && t.due && t.due < now) {
+          const days = overdueDays(t.due, now);
+          t.postponed = (t.postponed || 0) + days;
+          t.due = now;
+          count++;
+        }
+      });
+      await this.persist(l, false);
+    }
+    this.trigger("update");
+    return count;
   }
 
   list(name: string): ListInfo | undefined {
@@ -360,108 +647,155 @@ export class TaskStore extends Events {
     return null;
   }
 
-  private async persist(list: ListInfo) {
-    const text = `# ${list.name}\n\n` + serializeTasks(list.tasks);
+  private async persist(list: ListInfo, emit = true) {
+    const text = this.formatListFile(list);
+    this.markSelfWrite(list.path);
     const file = this.app.vault.getAbstractFileByPath(list.path);
     if (file instanceof TFile) await this.app.vault.modify(file, text);
     else await this.app.vault.create(list.path, text);
-    list.tasks = parseMarkdown(text.replace(/^#.*\n?/, ""), `${this.lists.indexOf(list)}:`);
-    this.trigger("update");
+    if (emit) this.trigger("update");
   }
 
-  async addList(name: string) {
-    const path = normalizePath(`${this.folder}/${name}.md`);
-    if (this.app.vault.getAbstractFileByPath(path)) return;
-    await this.app.vault.create(path, `# ${name}\n\n`);
-    this.colorOf(name);
-    await this.load();
-    this.trigger("update");
-  }
-
-  /** 重命名清单文件（清单名变化时同步颜色配置） */
-  async renameList(oldName: string, newName: string) {
-    const list = this.list(oldName);
-    if (!list) return false;
-    const file = this.app.vault.getAbstractFileByPath(list.path);
-    if (!file) return false;
+  async addList(name: string): Promise<boolean> {
+    const safe = name.trim().replace(/[\\/:*?"<>|]/g, "_");
+    if (!safe) return false;
+    const path = normalizePath(`${this.folder}/${safe}.md`);
+    if (this.app.vault.getAbstractFileByPath(path)) return false;
+    this.markSelfWrite(path);
+    await this.app.vault.create(path, `# ${safe}\n\n`);
+    this.colorOf(safe);
     const s = this.getSettings();
-    if (s.listColors?.[oldName]) {
-      s.listColors[newName] = s.listColors[oldName];
-      delete s.listColors[oldName];
-    }
-    s.listOrder = (s.listOrder || []).map((n) => (n === oldName ? newName : n));
+    s.listOrder = [...(s.listOrder || []).filter((n) => n !== safe), safe];
     await this.saveSettings();
-    await this.app.fileManager.renameFile(file as any, normalizePath(`${this.folder}/${newName}.md`));
-    const f = this.app.vault.getAbstractFileByPath(normalizePath(`${this.folder}/${newName}.md`));
-    if (f instanceof TFile) await this.app.vault.modify(f, (await this.app.vault.read(f)).replace(/^#.*$/m, `# ${newName}`));
-    await this.load();
+    await this.load(false);
     this.trigger("update");
     return true;
   }
 
-  async addTask(listName: string, input: string, parentId?: string) {
+  async deleteList(name: string): Promise<boolean> {
+    const list = this.list(name);
+    if (!list) return false;
+    const file = this.app.vault.getAbstractFileByPath(list.path);
+    if (file) {
+      this.markSelfWrite(list.path);
+      await this.app.vault.delete(file as any);
+    }
+    const s = this.getSettings();
+    s.listOrder = (s.listOrder || []).filter((n) => n !== name);
+    if (s.listColors?.[name]) delete s.listColors[name];
+    if (s.listIcons?.[name]) delete s.listIcons[name];
+    await this.saveSettings();
+    await this.load(false);
+    this.trigger("update");
+    return true;
+  }
+
+  async renameList(oldName: string, newName: string): Promise<boolean> {
+    const safe = newName.trim().replace(/[\\/:*?"<>|]/g, "_");
+    if (!safe || safe === oldName) return false;
+    const list = this.list(oldName);
+    if (!list) return false;
+    const targetPath = normalizePath(`${this.folder}/${safe}.md`);
+    if (this.app.vault.getAbstractFileByPath(targetPath)) return false;
+    const file = this.app.vault.getAbstractFileByPath(list.path);
+    if (!file) return false;
+    const s = this.getSettings();
+    if (s.listColors?.[oldName]) {
+      s.listColors[safe] = s.listColors[oldName];
+      delete s.listColors[oldName];
+    }
+    if (s.listIcons?.[oldName]) {
+      s.listIcons[safe] = s.listIcons[oldName];
+      delete s.listIcons[oldName];
+    }
+    s.listOrder = (s.listOrder || []).map((n) => (n === oldName ? safe : n));
+    await this.saveSettings();
+    this.markSelfWrite(list.path);
+    this.markSelfWrite(targetPath);
+    await this.app.fileManager.renameFile(file as any, targetPath);
+    const f = this.app.vault.getAbstractFileByPath(targetPath);
+    if (f instanceof TFile) {
+      const content = await this.app.vault.read(f);
+      await this.app.vault.modify(f, content.replace(/^#.*$/m, `# ${safe}`));
+    }
+    await this.load(false);
+    this.trigger("update");
+    return true;
+  }
+
+  async addTask(listName: string, input: string, parentId?: string, defaults?: AddTaskDefaults): Promise<string | null> {
     const list = this.list(listName);
-    if (!list || !input.trim()) return;
+    if (!list || !input.trim()) return null;
     const p = parseSmartInput(input);
-    const node: TaskNode = { ...blankNode(), title: p.title, due: p.due, time: p.time, repeat: p.repeat, important: p.important, urgent: p.urgent };
+    const mergedTags = [...new Set([...(defaults?.tags || []), ...p.tags])];
+    const node: TaskNode = {
+      ...blankNode(),
+      title: p.title,
+      due: p.due ?? defaults?.due ?? null,
+      time: p.time ?? defaults?.time ?? null,
+      repeat: p.repeat ?? defaults?.repeat ?? null,
+      important: p.important || !!defaults?.important,
+      urgent: p.urgent || !!defaults?.urgent,
+      tags: mergedTags,
+      note: defaults?.note ? [...defaults.note] : [],
+    };
+    this.pushUndo(`添加「${node.title}」`, [list]);
     if (parentId) {
       const parent = findTask(list.tasks, parentId);
       if (parent) parent.children.push(node);
       else list.tasks.push(node);
-    } else list.tasks.push(node);
+    } else {
+      list.tasks.push(node);
+    }
     await this.persist(list);
+    return node.id;
   }
 
-  async update(id: string, patch: Partial<TaskNode>) {
+  async update(id: string, patch: Partial<TaskNode>, emit = true) {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
+    this.pushUndo(`修改「${t.title}」`, [hit.list]);
     if (patch.due !== undefined && patch.due !== t.due) {
-      // 手动改日期：往后改记为顺延，改回今天或更早则清零
-      if (patch.due && t.due && patch.due > t.due) t.postponed = (t.postponed || 0) + overdueDays(patch.due, t.due);
-      else t.postponed = 0;
+      const now = today();
+      if (!patch.due) {
+        t.postponed = 0;
+      } else if (t.due && patch.due > t.due) {
+        t.postponed = (t.postponed || 0) + Math.max(0, diffDays(t.due, patch.due));
+      } else if (patch.due <= now) {
+        t.postponed = 0;
+      }
+    }
+    if (patch.title !== undefined && !patch.title.trim()) {
+      delete patch.title;
     }
     Object.assign(t, patch);
-    await this.persist(hit.list);
+    await this.persist(hit.list, emit);
   }
 
-  /** 切换状态：待办 → 完成；完成 → 待办；可选直接标记失败 */
   async toggle(id: string, fail = false) {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
+    const actionName = t.status !== " " ? `重新打开「${t.title}」` : fail ? `标记失败「${t.title}」` : `完成「${t.title}」`;
+    this.pushUndo(actionName, [hit.list]);
     if (t.status !== " ") {
       t.status = " ";
       t.completedAt = null;
     } else {
       t.status = fail ? "-" : "x";
       t.completedAt = today();
-      // 重复事项：生成下一期
-      if (!fail && t.repeat && t.due) {
-        const next = nextOccurrence(t.repeat, t.due);
-        if (next) {
-          const copy: TaskNode = { ...blankNode(), title: t.title, due: next, time: t.time, repeat: t.repeat, important: t.important, urgent: t.urgent };
-          const siblings = this.siblingsOf(hit.list.tasks, t);
-          const idx = siblings.indexOf(t);
-          siblings.splice(idx + 1, 0, copy);
-        }
+      if (!fail && t.repeat) {
+        this.spawnNextRepeatIfNeeded(hit.list, t);
       }
     }
     await this.persist(hit.list);
   }
 
-  private siblingsOf(tasks: TaskNode[], target: TaskNode): TaskNode[] {
-    for (const t of tasks) {
-      if (t === target) return tasks;
-      const r = this.siblingsOf(t.children, target);
-      if (r) return r;
-    }
-    return tasks;
-  }
-
   async remove(id: string) {
     const hit = this.find(id);
     if (!hit) return;
+    this.pushUndo(`删除「${hit.task.title}」`, [hit.list]);
     removeTask(hit.list.tasks, id);
     await this.persist(hit.list);
   }
@@ -470,26 +804,136 @@ export class TaskStore extends Events {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
-    if (t.due && dateStr > t.due) t.postponed = (t.postponed || 0) + overdueDays(dateStr, t.due);
-    else if (t.due && dateStr <= t.due) t.postponed = 0;
+    this.pushUndo(`改期「${t.title}」`, [hit.list]);
+    const now = today();
+    if (t.due && dateStr > t.due) {
+      t.postponed = (t.postponed || 0) + Math.max(0, diffDays(t.due, dateStr));
+    } else if (!t.due || dateStr <= now || (t.due && dateStr <= t.due)) {
+      t.postponed = 0;
+    }
     t.due = dateStr;
     await this.persist(hit.list);
   }
 
-  /** 把事项（含子任务）移动到另一个清单 */
-  async moveTask(id: string, targetName: string) {
+  async moveTask(id: string, targetName: string, beforeTaskId?: string | null): Promise<string | null> {
+    if (beforeTaskId === id) return id;
     const hit = this.find(id);
+    if (hit && beforeTaskId && findTask(hit.task.children, beforeTaskId)) return id;
     const target = this.list(targetName);
-    if (!hit || !target || target === hit.list) return;
-    const detached: TaskNode[] = [];
-    for (const t of hit.list.tasks) if (t.id === id) detached.push(t);
-    for (const t of hit.list.tasks) {
-      const i = t.children.findIndex((c) => c.id === id);
-      if (i >= 0) detached.push(...t.children.splice(i, 1));
+    if (!hit || !target) return null;
+    if (target === hit.list && !beforeTaskId) return id;
+
+    this.pushUndo(target === hit.list ? `调整「${hit.task.title}」顺序` : `移动「${hit.task.title}」到「${targetName}」`, [hit.list, target]);
+    const detached = detachTask(hit.list.tasks, id);
+    if (!detached) return null;
+
+    if (beforeTaskId) {
+      const idx = target.tasks.findIndex((x) => x.id === beforeTaskId);
+      if (idx >= 0) target.tasks.splice(idx, 0, detached);
+      else target.tasks.push(detached);
+    } else {
+      target.tasks.push(detached);
     }
-    removeTask(hit.list.tasks, id);
-    target.tasks.push(...detached);
-    await this.persist(hit.list);
-    await this.persist(target);
+
+    if (hit.list !== target) await this.persist(hit.list, false);
+    await this.persist(target, true);
+    return detached.id;
+  }
+
+  /** 为已完成的重复事项生成下一期实例（内置防重检查，避免重开再完成时重复生成） */
+  private spawnNextRepeatIfNeeded(list: ListInfo, t: TaskNode) {
+    if (!t.repeat) return;
+    const baseDate = t.due || today();
+    const next = nextOccurrence(t.repeat, baseDate);
+    if (!next) return;
+    const siblings = findSiblingsOf(list.tasks, t) || list.tasks;
+    const alreadyExists = siblings.some(
+      (x) => x !== t && x.status === " " && x.title === t.title && x.due === next && x.repeat === t.repeat
+    );
+    if (alreadyExists) return;
+    const cloneSub = (c: TaskNode): TaskNode => ({
+      ...blankNode(),
+      title: c.title,
+      tags: [...(c.tags || [])],
+      note: [...c.note],
+      children: c.children.map(cloneSub),
+    });
+    const copy: TaskNode = {
+      ...blankNode(),
+      title: t.title,
+      due: next,
+      time: t.time,
+      repeat: t.repeat,
+      important: t.important,
+      urgent: t.urgent,
+      tags: [...(t.tags || [])],
+      note: [...t.note],
+      children: t.children.map(cloneSub),
+    };
+    const idx = siblings.indexOf(t);
+    if (idx >= 0) siblings.splice(idx + 1, 0, copy);
+    else siblings.push(copy);
+  }
+
+  // ---------- 批量操作（全部支持一步撤销） ----------
+
+  async batchComplete(ids: string[]) {
+    const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x && x.task.status === " ");
+    if (!hits.length) return 0;
+    const affected = [...new Set(hits.map((h) => h.list))];
+    this.pushUndo(`批量完成 ${hits.length} 条事项`, affected);
+    const now = today();
+    for (const h of hits) {
+      h.task.status = "x";
+      h.task.completedAt = now;
+      if (h.task.repeat) this.spawnNextRepeatIfNeeded(h.list, h.task);
+    }
+    for (const l of affected) await this.persist(l, false);
+    this.trigger("update");
+    return hits.length;
+  }
+
+  async batchPostpone(ids: string[], dateStr: string) {
+    const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x);
+    if (!hits.length) return 0;
+    const affected = [...new Set(hits.map((h) => h.list))];
+    this.pushUndo(`批量改期 ${hits.length} 条事项`, affected);
+    const now = today();
+    for (const h of hits) {
+      const t = h.task;
+      if (t.due && dateStr > t.due) t.postponed = (t.postponed || 0) + Math.max(0, diffDays(t.due, dateStr));
+      else if (!t.due || dateStr <= now || (t.due && dateStr <= t.due)) t.postponed = 0;
+      t.due = dateStr;
+    }
+    for (const l of affected) await this.persist(l, false);
+    this.trigger("update");
+    return hits.length;
+  }
+
+  async batchMove(ids: string[], targetName: string) {
+    const target = this.list(targetName);
+    if (!target) return 0;
+    const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x && x.list !== target);
+    if (!hits.length) return 0;
+    const affected = [...new Set([...hits.map((h) => h.list), target])];
+    this.pushUndo(`批量移动 ${hits.length} 条到「${targetName}」`, affected);
+    for (const h of hits) {
+      const d = detachTask(h.list.tasks, h.task.id);
+      if (d) target.tasks.push(d);
+    }
+    for (const l of affected) await this.persist(l, false);
+    this.trigger("update");
+    return hits.length;
+  }
+
+  async batchDelete(ids: string[]) {
+    const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x);
+    if (!hits.length) return 0;
+    const affected = [...new Set(hits.map((h) => h.list))];
+    this.pushUndo(`批量删除 ${hits.length} 条事项`, affected);
+    for (const h of hits) removeTask(h.list.tasks, h.task.id);
+    for (const l of affected) await this.persist(l, false);
+    this.trigger("update");
+    return hits.length;
   }
 }
