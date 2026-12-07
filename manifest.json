@@ -1,11 +1,9 @@
 {
   "id": "shixu",
   "name": "时序",
-  "version": "0.5.0",
+  "version": "4.3.0",
   "minAppVersion": "1.5.0",
-  "description": "事项管理：清单分栏、日程、四象限、规划视图，数据为 Markdown。",
+  "description": "旗舰级个人任务管理系统：清单分栏、四象限、日程时间线、月历农历、备忘录、番茄专注与全拖拽交互，纯 Markdown 存储。",
   "author": "Howell",
   "isDesktopOnly": false
 }
-
-
