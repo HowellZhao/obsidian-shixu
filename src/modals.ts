@@ -1,6 +1,6 @@
-// 统一弹窗组件 v4.0：时光序风格精致「新建事项」弹窗（快捷日期胶囊+四象限一键选择+备注+自然语言解析）、文本输入、删除确认、清单外观选择器
+// 统一弹窗组件 v5.3：时光序风格精致「新建事项」弹窗（快捷日期胶囊+多天持续起止日期+四象限一键选择+创建并完成+备注+自然语言解析）、文本输入、删除确认、清单外观选择器
 import { App, Modal, Notice, setIcon } from "obsidian";
-import { addDays, fmtDate, humanDate, humanRepeat, parseDate, parseSmartInput, today } from "./dates";
+import { addDays, diffDays, fmtDate, humanDate, humanRepeat, parseDate, parseSmartInput, today } from "./dates";
 import { LIST_ICONS, PALETTE, TaskStore } from "./store";
 
 export function isImeEvent(ev: KeyboardEvent): boolean {
@@ -215,13 +215,14 @@ export class ListAppearanceModal extends Modal {
   }
 }
 
-/** 仿时光序旗舰级「新建事项」弹窗：一屏直达标题、备注、快捷日期、时间、四象限、清单、重复与标签 */
+/** 仿时光序旗舰级「新建事项」弹窗：一屏直达标题、备注、快捷日期、多天起止日期、时间、四象限、清单、重复、标签与「创建并完成」 */
 export class AddTaskModal extends Modal {
   constructor(
     app: App,
     private store: TaskStore,
     private opts: {
       dateStr?: string;
+      startDateStr?: string;
       timeStr?: string;
       repeat?: string;
       important?: boolean;
@@ -255,7 +256,7 @@ export class AddTaskModal extends Modal {
       placeholder: "备注（可选）",
     });
 
-    // 2. 快捷日期胶囊 + 精准日期/时间
+    // 2. 快捷日期胶囊 + 精准起止日期/时间（支持持续多天任务）
     const nowStr = today();
     const nowDate = parseDate(nowStr)!;
     const tmrStr = fmtDate(addDays(nowDate, 1));
@@ -263,9 +264,12 @@ export class AddTaskModal extends Modal {
     const nextMonStr = fmtDate(addDays(nowDate, (8 - nowDate.getDay()) % 7 || 7));
 
     let curDate = this.opts.dateStr ?? "";
+    let curStartDate = this.opts.startDateStr ?? "";
 
     const dateSection = this.contentEl.createDiv("sx-add-sec");
-    dateSection.createDiv("sx-add-sec-lbl").setText("日期与时间");
+    const dateHead = dateSection.createDiv("sx-add-sec-head");
+    dateHead.createDiv("sx-add-sec-lbl").setText("日期与持续天数");
+    const spanBadge = dateHead.createSpan("sx-add-span-badge sx-hidden");
 
     const quickDates = dateSection.createDiv("sx-add-pills");
     const datePresets = [
@@ -277,12 +281,28 @@ export class AddTaskModal extends Modal {
     ];
     const presetBtns: { val: string; el: HTMLButtonElement }[] = [];
 
-    const dtRow = dateSection.createDiv("sx-add-row");
-    const dueInput = dtRow.createEl("input", { cls: "sx-add-field", type: "date", value: curDate });
-    const timeInput = dtRow.createEl("input", { cls: "sx-add-field", type: "time", value: this.opts.timeStr || "" });
+    const dtRow = dateSection.createDiv("sx-add-row sx-add-date-grid");
+    const startCol = dtRow.createDiv("sx-add-field-col");
+    startCol.createSpan("sx-add-field-cap").setText("开始日期（多天可选）");
+    const startInput = startCol.createEl("input", { cls: "sx-add-field", type: "date", value: curStartDate });
 
-    const syncDatePills = () => {
-      for (const p of presetBtns) p.el.toggleClass("is-on", p.val === curDate);
+    const dueCol = dtRow.createDiv("sx-add-field-col");
+    dueCol.createSpan("sx-add-field-cap").setText("截止日期");
+    const dueInput = dueCol.createEl("input", { cls: "sx-add-field", type: "date", value: curDate });
+
+    const timeCol = dtRow.createDiv("sx-add-field-col sx-add-time-col");
+    timeCol.createSpan("sx-add-field-cap").setText("时间（可选）");
+    const timeInput = timeCol.createEl("input", { cls: "sx-add-field", type: "time", value: this.opts.timeStr || "" });
+
+    const syncDateUi = () => {
+      for (const p of presetBtns) p.el.toggleClass("is-on", !curStartDate && p.val === curDate);
+      if (curStartDate && curDate && curStartDate < curDate) {
+        const days = diffDays(curStartDate, curDate) + 1;
+        spanBadge.setText(`持续 ${days} 天`);
+        spanBadge.removeClass("sx-hidden");
+      } else {
+        spanBadge.addClass("sx-hidden");
+      }
     };
 
     for (const p of datePresets) {
@@ -290,15 +310,27 @@ export class AddTaskModal extends Modal {
       b.addEventListener("click", () => {
         curDate = p.val;
         dueInput.value = curDate;
-        syncDatePills();
+        if (!curDate) {
+          curStartDate = "";
+          startInput.value = "";
+        }
+        syncDateUi();
       });
       presetBtns.push({ val: p.val, el: b });
     }
+    startInput.addEventListener("change", () => {
+      curStartDate = startInput.value;
+      if (curStartDate && !curDate) {
+        curDate = curStartDate;
+        dueInput.value = curDate;
+      }
+      syncDateUi();
+    });
     dueInput.addEventListener("change", () => {
       curDate = dueInput.value;
-      syncDatePills();
+      syncDateUi();
     });
-    syncDatePills();
+    syncDateUi();
 
     // 3. 四象限优先级一键胶囊
     let important = !!this.opts.important;
@@ -332,18 +364,24 @@ export class AddTaskModal extends Modal {
 
     // 4. 清单 · 重复 · 标签
     const metaSection = this.contentEl.createDiv("sx-add-sec");
-    metaSection.createDiv("sx-add-sec-lbl").setText("清单与重复");
+    metaSection.createDiv("sx-add-sec-lbl").setText("清单、重复与标签");
     const metaRow = metaSection.createDiv("sx-add-row");
 
     const sel = metaRow.createEl("select", { cls: "sx-add-field" });
-    for (const l of this.store.lists) { const opt = sel.createEl("option", { text: l.name }); opt.value = l.name; }
+    for (const l of this.store.lists) {
+      const opt = sel.createEl("option", { text: l.name });
+      opt.value = l.name;
+    }
     if (this.opts.defaultList && this.store.list(this.opts.defaultList)) {
       sel.value = this.opts.defaultList;
     }
 
     const rep = metaRow.createEl("select", { cls: "sx-add-field" });
     const repOpts = ["", "every day", "every weekday", "every week", "every month", "every year"];
-    for (const o of repOpts) { const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" }); opt.value = o; }
+    for (const o of repOpts) {
+      const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" });
+      opt.value = o;
+    }
     if (this.opts.repeat && repOpts.includes(this.opts.repeat)) rep.value = this.opts.repeat;
 
     const tagInp = metaRow.createEl("input", {
@@ -353,7 +391,7 @@ export class AddTaskModal extends Modal {
       value: this.opts.defaultTag ? `#${this.opts.defaultTag}` : "",
     });
 
-    const submit = async () => {
+    const submit = async (markDone = false) => {
       const v = input.value.trim();
       if (!v) {
         input.focus();
@@ -371,16 +409,22 @@ export class AddTaskModal extends Modal {
         .map((x) => x.trim())
         .filter(Boolean);
 
+      const finalDue = dueInput.value || (markDone ? today() : null);
+      const finalStart = startInput.value || null;
+
       await this.store.addTask(listName, v, undefined, {
-        due: dueInput.value || null,
+        startDate: finalStart,
+        due: finalDue,
         time: timeInput.value || null,
         repeat: rep.value || null,
         important,
         urgent,
         tags: extraTags.length ? extraTags : undefined,
         note: noteLines.length ? noteLines : undefined,
+        status: markDone ? "x" : " ",
+        completedAt: markDone ? (finalDue || today()) : null,
       });
-      new Notice(`已添加到「${listName}」`);
+      new Notice(markDone ? `已补录完成事项到「${listName}」` : `已添加到「${listName}」`);
       this.close();
       this.opts.onDone?.(listName);
     };
@@ -389,7 +433,7 @@ export class AddTaskModal extends Modal {
       if (isImeEvent(ev)) return;
       if (ev.key === "Enter") {
         ev.preventDefault();
-        void submit();
+        void submit(false);
       } else if (ev.key === "Escape") {
         ev.preventDefault();
         this.close();
@@ -398,13 +442,14 @@ export class AddTaskModal extends Modal {
     noteArea.addEventListener("keydown", (ev) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
         ev.preventDefault();
-        void submit();
+        void submit(false);
       }
     });
 
-    const btns = this.contentEl.createDiv("sx-modal-btns");
+    const btns = this.contentEl.createDiv("sx-modal-btns sx-add-btns");
     btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
-    btns.createEl("button", { cls: "sx-btn-primary", text: "创建事项" }).addEventListener("click", () => void submit());
+    btns.createEl("button", { cls: "sx-btn sx-btn-done-add", text: "✓ 创建并完成" }).addEventListener("click", () => void submit(true));
+    btns.createEl("button", { cls: "sx-btn-primary", text: "创建事项" }).addEventListener("click", () => void submit(false));
 
     window.setTimeout(() => input.focus(), 30);
   }

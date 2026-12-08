@@ -3,7 +3,7 @@ import { ItemView, Menu, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, s
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, today } from "./dates";
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, isImeEvent, renderSmartPreview } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
-import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort } from "./store";
+import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
 
@@ -727,27 +727,29 @@ export class ShixuView extends ItemView {
       });
     }
 
-    // 标签总览入口（PC 左侧栏 & 手机 ☰ 抽屉均可一键按 #标签 筛选全部事项）
+    // 标签总览入口（常驻显示，PC 左侧栏 & 手机 ☰ 抽屉均可一键按 #标签 筛选全部事项）
     const allTags = this.store.allTags();
-    if (allTags.length) {
-      const tagHead = el.createDiv("sx-rail-group sx-rail-group-row");
-      tagHead.createSpan().setText("标签");
-      if (this.activeTag) {
-        const clr = tagHead.createEl("button", { cls: "sx-rail-tag-clear", text: "清除" });
-        clr.addEventListener("click", () => {
-          this.activeTag = null;
-          this.mobileNavOpen = false;
-          this.render();
-        });
-      }
-      const tagWrap = el.createDiv("sx-rail-tags");
+    const tagHead = el.createDiv("sx-rail-group sx-rail-group-row");
+    tagHead.createSpan().setText("标签");
+    if (this.activeTag) {
+      const clr = tagHead.createEl("button", { cls: "sx-rail-tag-clear", text: "清除" });
+      clr.addEventListener("click", () => {
+        this.activeTag = null;
+        this.mobileNavOpen = false;
+        this.render();
+      });
+    }
+    const tagWrap = el.createDiv("sx-rail-tags");
+    if (!allTags.length) {
+      tagWrap.createDiv("sx-rail-empty-tag").setText("暂无标签（在事项中输入 #标签）");
+    } else {
       for (const item of allTags) {
         const isOn = this.activeTag === item.tag;
         const row = tagWrap.createDiv("sx-rail-item sx-rail-tag-item" + (isOn ? " is-active" : ""));
         const left = row.createDiv("sx-rail-left");
         left.createSpan("sx-rail-hash").setText("#");
         left.createSpan("sx-rail-label").setText(item.tag);
-        row.createSpan("sx-rail-badge").setText(String(item.count));
+        if (item.count > 0) row.createSpan("sx-rail-badge").setText(String(item.count));
         row.addEventListener("click", async () => {
           if (this.pendingMemoFlush) {
             await this.pendingMemoFlush();
@@ -805,15 +807,15 @@ export class ShixuView extends ItemView {
       return n;
     }
     if (key === "schedule") {
-      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && t.due === now && t.time) n++;
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && taskCoversDate(t, now) && t.time) n++;
       return n;
     }
     if (key === "undated") {
-      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && !t.due) n++;
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && !t.due && !t.startDate) n++;
       return n;
     }
     if (key === "day") {
-      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && t.due && t.due <= now) n++;
+      for (const l of this.store.lists) for (const t of l.tasks) if (t.status === " " && (taskCoversDate(t, now) || (t.due && t.due < now))) n++;
       return n;
     }
     if (key === "repeat") {
@@ -1239,6 +1241,22 @@ export class ShixuView extends ItemView {
       this.render();
     });
 
+    const quadTags = this.store.allTags();
+    if (quadTags.length) {
+      const tagSel = el.createEl("select", { cls: "sx-quad-filter-sel" });
+      const allTagOpt = tagSel.createEl("option", { text: "全部标签" });
+      allTagOpt.value = "";
+      for (const tg of quadTags) {
+        const opt = tagSel.createEl("option", { text: `#${tg.tag} (${tg.count})` });
+        opt.value = tg.tag;
+      }
+      tagSel.value = this.activeTag || "";
+      tagSel.addEventListener("change", () => {
+        this.activeTag = tagSel.value || null;
+        this.render();
+      });
+    }
+
     el.createSpan("sx-filter-sep");
 
     // 2. 日期与排期状态胶囊
@@ -1311,24 +1329,30 @@ export class ShixuView extends ItemView {
     const nowObj = parseDate(now)!;
     switch (this.quadDateFilter) {
       case "today":
-        return !!(t.due && (t.due === now || (t.due < now && t.status === " ")));
+        return taskCoversDate(t, now) || !!(t.due && t.due < now && t.status === " ");
       case "week": {
         const mon = fmtDate(addDays(nowObj, -((nowObj.getDay() + 6) % 7)));
         const sun = fmtDate(addDays(parseDate(mon)!, 6));
-        return !!(t.due && ((t.due >= mon && t.due <= sun) || (t.due < mon && t.status === " ")));
+        const s = t.startDate || t.due;
+        const e = t.due || t.startDate;
+        return !!(s && e && ((s <= sun && e >= mon) || (e < mon && t.status === " ")));
       }
       case "month": {
-        const prefix = now.slice(0, 7) + "-";
-        return !!(t.due && t.due.startsWith(prefix));
+        const prefix = now.slice(0, 7);
+        const mStart = `${prefix}-01`;
+        const mEnd = `${prefix}-31`;
+        const s = t.startDate || t.due;
+        const e = t.due || t.startDate;
+        return !!(s && e && s <= mEnd && e >= mStart);
       }
       case "overdue":
         return t.status === " " && (t.postponed > 0 || overdueDays(t.due, now) > 0);
       case "dated":
-        return !!t.due;
+        return !!(t.due || t.startDate);
       case "undated":
-        return !t.due;
+        return !t.due && !t.startDate;
       case "custom":
-        return !!this.quadCustomDate && t.due === this.quadCustomDate;
+        return !!this.quadCustomDate && taskCoversDate(t, this.quadCustomDate);
       default:
         return true;
     }
@@ -1405,8 +1429,13 @@ export class ShixuView extends ItemView {
 
   // ---------- 过滤逻辑 ----------
 
+  private hasTagDeep(t: TaskNode, tag: string): boolean {
+    if ((t.tags || []).includes(tag)) return true;
+    return t.children.some((c) => this.hasTagDeep(c, tag));
+  }
+
   private matchesQuery(t: TaskNode, listName?: string): boolean {
-    if (this.activeTag && !(t.tags || []).includes(this.activeTag)) return false;
+    if (this.activeTag && !this.hasTagDeep(t, this.activeTag)) return false;
     if (!this.query) return true;
     const q = this.query.toLowerCase();
     if (listName && listName.toLowerCase().includes(q)) return true;
@@ -1425,7 +1454,7 @@ export class ShixuView extends ItemView {
       case "urgent":
         return t.urgent;
       case "today":
-        return t.due === now;
+        return taskCoversDate(t, now);
       case "overdue":
         return (t.postponed > 0 || overdueDays(t.due, now) > 0) && t.status === " ";
       case "repeat":
@@ -1631,7 +1660,7 @@ export class ShixuView extends ItemView {
       for (const l of this.store.lists) {
         for (const t of l.tasks) {
           if (!this.matchesQuery(t)) continue;
-          if (t.due === d) allForDay.push({ list: l, task: t });
+          if (taskCoversDate(t, d)) allForDay.push({ list: l, task: t });
           else if (isToday && t.due && t.due < d && t.status === " ") allForDay.push({ list: l, task: t });
         }
       }
@@ -1679,7 +1708,7 @@ export class ShixuView extends ItemView {
       if (!collapsed) {
         const body = card.createDiv("sx-day-card-body");
         if (!visibleRows.length) body.createDiv("sx-empty sx-empty-compact").setText("暂无事项");
-        else for (const r of visibleRows) this.buildTask(body, r.list, r.task, 0);
+        else for (const r of visibleRows) this.buildTask(body, r.list, r.task, 0, undefined, d);
       }
     }
   }
@@ -1706,7 +1735,7 @@ export class ShixuView extends ItemView {
         for (const t of l.tasks) {
           if (!this.matchesQuery(t)) continue;
           if (hideDone && t.status !== " ") continue;
-          if (t.due === d) rows.push({ list: l, task: t });
+          if (taskCoversDate(t, d)) rows.push({ list: l, task: t });
           else if (isToday && t.due && t.due < d && t.status === " ") rows.push({ list: l, task: t });
         }
       }
@@ -1729,7 +1758,7 @@ export class ShixuView extends ItemView {
 
       const body = card.createDiv("sx-day-card-body");
       if (!sorted.length) body.createDiv("sx-empty sx-empty-compact").setText("暂无事项");
-      else for (const r of sorted) this.buildTask(body, r.list, r.task, 0);
+      else for (const r of sorted) this.buildTask(body, r.list, r.task, 0, undefined, d);
     }
   }
 
@@ -1759,15 +1788,30 @@ export class ShixuView extends ItemView {
     for (const l of this.store.lists) {
       for (const t of l.tasks) {
         if (!this.matchesQuery(t)) continue;
-        const bucketDate = t.status === "x" && t.completedAt ? t.completedAt : t.due;
-        if (!bucketDate || !bucketDate.startsWith(monthPrefix)) continue;
-        if (!byDay.has(bucketDate)) byDay.set(bucketDate, []);
-        byDay.get(bucketDate)!.push({ list: l, task: t });
         if (t.status === "x") {
+          const bucketDate = t.completedAt || t.due;
+          if (!bucketDate || !bucketDate.startsWith(monthPrefix)) continue;
+          if (!byDay.has(bucketDate)) byDay.set(bucketDate, []);
+          byDay.get(bucketDate)!.push({ list: l, task: t });
           doneCountByDay.set(bucketDate, (doneCountByDay.get(bucketDate) || 0) + 1);
           monthDoneTotal++;
-        } else if (t.status === " ") {
-          openCountByDay.set(bucketDate, (openCountByDay.get(bucketDate) || 0) + 1);
+        } else if (t.status === " " && t.startDate && t.due && t.startDate < t.due) {
+          for (let dd = 1; dd <= daysInMonth; dd++) {
+            const ds = `${y}-${pad(m + 1)}-${pad(dd)}`;
+            if (ds >= t.startDate && ds <= t.due) {
+              if (!byDay.has(ds)) byDay.set(ds, []);
+              byDay.get(ds)!.push({ list: l, task: t });
+              openCountByDay.set(ds, (openCountByDay.get(ds) || 0) + 1);
+            }
+          }
+        } else {
+          const bucketDate = t.due || t.startDate;
+          if (!bucketDate || !bucketDate.startsWith(monthPrefix)) continue;
+          if (!byDay.has(bucketDate)) byDay.set(bucketDate, []);
+          byDay.get(bucketDate)!.push({ list: l, task: t });
+          if (t.status === " ") {
+            openCountByDay.set(bucketDate, (openCountByDay.get(bucketDate) || 0) + 1);
+          }
         }
       }
     }
@@ -1872,7 +1916,7 @@ export class ShixuView extends ItemView {
       if (!rows.length) {
         body.createDiv("sx-empty sx-empty-compact").setText("当日无事项");
       } else {
-        for (const r of rows) this.buildTask(body, r.list, r.task, 0);
+        for (const r of rows) this.buildTask(body, r.list, r.task, 0, undefined, ds);
       }
     }
   }
@@ -1900,7 +1944,7 @@ export class ShixuView extends ItemView {
       for (const t of l.tasks) {
         if (hideDone && t.status !== " ") continue;
         if (!this.matchesQuery(t)) continue;
-        const matchDay = t.due === dStr || (isToday && t.due && t.due < dStr && t.status === " ");
+        const matchDay = taskCoversDate(t, dStr) || (isToday && t.due && t.due < dStr && t.status === " ");
         if (!matchDay) continue;
         if (t.time) {
           const h = Math.max(7, Math.min(23, Number(t.time.split(":")[0]) || 9));
@@ -1919,7 +1963,7 @@ export class ShixuView extends ItemView {
     adHead.createSpan("sx-col-count").setText(String(allDayRows.length));
     if (allDayRows.length) {
       const adBody = allDayCard.createDiv("sx-timeline-allday-body");
-      for (const r of this.sortRows(allDayRows)) this.buildTask(adBody, r.list, r.task, 0);
+      for (const r of this.sortRows(allDayRows)) this.buildTask(adBody, r.list, r.task, 0, undefined, dStr);
     }
 
     // 07:00 - 23:00 小时级时间轴
@@ -2643,11 +2687,13 @@ export class ShixuView extends ItemView {
     }
   }
 
-  private buildTask(parent: HTMLElement, list: ListInfo, t: TaskNode, depth = 0, inlineDropList?: string) {
+  private buildTask(parent: HTMLElement, list: ListInfo, t: TaskNode, depth = 0, inlineDropList?: string, contextDate?: string) {
     const pr = (t.important ? 2 : 0) + (t.urgent ? 1 : 0);
     const isBatchChecked = this.batchMode && this.batchIds.has(t.id);
+    const depthCls = depth > 0 ? ` sx-is-subtask sx-depth-${Math.min(depth, 4)}` : "";
     const row = parent.createDiv(
       "sx-task" +
+        depthCls +
         (t.status !== " " ? " is-done" : "") +
         (t.status === "-" ? " is-fail" : "") +
         (pr && t.status === " " ? ` sx-p${pr}` : "") +
@@ -2657,7 +2703,6 @@ export class ShixuView extends ItemView {
     if (!this.batchMode) this.bindTaskDrag(row, t.id, depth === 0 ? inlineDropList : undefined);
 
     const line = row.createDiv("sx-task-line");
-    if (depth > 0) line.style.paddingLeft = `${10 + depth * 18}px`;
 
     if (this.batchMode && depth === 0) {
       const chk = line.createEl("input", { cls: "sx-batch-chk", type: "checkbox" });
@@ -2736,10 +2781,24 @@ export class ShixuView extends ItemView {
       if (t.repeat) meta.createSpan("sx-meta-rep").setText("↻ " + humanRepeat(t.repeat));
       const od = t.postponed || overdueDays(t.due);
       const isOverdue = overdueDays(t.due) > 0;
-      if (t.due) {
+      if (t.startDate && t.due && t.startDate < t.due) {
+        const totalDays = diffDays(t.startDate, t.due) + 1;
+        const sObj = parseDate(t.startDate);
+        const eObj = parseDate(t.due);
+        const rangeTxt = sObj && eObj
+          ? `${sObj.getMonth() + 1}/${sObj.getDate()}~${eObj.getMonth() + 1}/${eObj.getDate()}`
+          : `${t.startDate}~${t.due}`;
+        const dayIdx = contextDate && contextDate >= t.startDate && contextDate <= t.due
+          ? diffDays(t.startDate, contextDate) + 1
+          : 0;
+        const spanTxt = dayIdx > 0 ? `${rangeTxt} · 第${dayIdx}/${totalDays}天` : `${rangeTxt} · 共${totalDays}天`;
+        meta.createSpan("sx-meta-span" + (isOverdue ? " is-overdue" : "")).setText(spanTxt + (t.time ? ` ${t.time}` : ""));
+      } else if (t.due) {
         meta
           .createSpan("sx-meta-due" + (isOverdue ? " is-overdue" : ""))
           .setText(humanDate(t.due) + (t.time ? ` ${t.time}` : ""));
+      } else if (t.startDate) {
+        meta.createSpan("sx-meta-span").setText(`${humanDate(t.startDate)}起` + (t.time ? ` ${t.time}` : ""));
       } else if (t.time) {
         meta.createSpan("sx-meta-due").setText(t.time);
       }
@@ -2817,11 +2876,10 @@ export class ShixuView extends ItemView {
     if (this.expanded.has(t.id)) {
       const openSubs = t.children.filter((c) => c.status === " ");
       const doneSubs = t.children.filter((c) => c.status !== " ");
-      for (const c of openSubs) this.buildTask(row, list, c, depth + 1);
+      for (const c of openSubs) this.buildTask(row, list, c, depth + 1, undefined, contextDate);
       if (doneSubs.length) {
         const showDoneSubs = !!this.query || this.expandedDoneSubs.has(t.id);
-        const subToggle = row.createDiv("sx-sub-done-toggle");
-        subToggle.style.paddingLeft = `${14 + (depth + 1) * 18}px`;
+        const subToggle = row.createDiv(`sx-sub-done-toggle sx-depth-${Math.min(depth + 1, 4)}`);
         setIcon(subToggle.createSpan("sx-done-chev"), showDoneSubs ? "chevron-down" : "chevron-right");
         subToggle.createSpan().setText(`已完成子任务 (${doneSubs.length})`);
         subToggle.addEventListener("click", (ev) => {
@@ -2831,7 +2889,7 @@ export class ShixuView extends ItemView {
           this.render();
         });
         if (showDoneSubs) {
-          for (const c of doneSubs) this.buildTask(row, list, c, depth + 1);
+          for (const c of doneSubs) this.buildTask(row, list, c, depth + 1, undefined, contextDate);
         }
       }
     }
@@ -2912,10 +2970,24 @@ export class ShixuView extends ItemView {
       if (!isImeEvent(ev) && ev.key === "Enter") title.blur();
     });
 
-    const row = el.createDiv("sx-detail-row");
-    const due = row.createEl("input", { type: "date", value: t.due || "" });
+    const dateHead = el.createDiv("sx-detail-date-head");
+    dateHead.createSpan("sx-detail-label").setText("开始 / 截止日期");
+    if (t.startDate && t.due && t.startDate < t.due) {
+      dateHead.createSpan("sx-add-span-badge").setText(`持续 ${diffDays(t.startDate, t.due) + 1} 天`);
+    }
+    const spanRow = el.createDiv("sx-detail-row");
+    const startInp = spanRow.createEl("input", { type: "date", value: t.startDate || "", title: "开始日期（多天任务可选）" });
+    startInp.addEventListener("change", () => {
+      const nextStart = startInp.value || null;
+      const patch: Partial<TaskNode> = { startDate: nextStart };
+      if (nextStart && !t.due) patch.due = nextStart;
+      void this.store.update(t.id, patch);
+    });
+    const due = spanRow.createEl("input", { type: "date", value: t.due || "", title: "截止日期" });
     due.addEventListener("change", () => void this.store.update(t.id, { due: due.value || null }));
-    const time = row.createEl("input", { type: "time", value: t.time || "" });
+
+    const row = el.createDiv("sx-detail-row sx-detail-time-row");
+    const time = row.createEl("input", { type: "time", value: t.time || "", title: "具体时间（可选）" });
     time.addEventListener("change", () => void this.store.update(t.id, { time: time.value || null }));
 
     if (t.status === " ") {

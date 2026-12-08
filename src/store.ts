@@ -9,6 +9,7 @@ export type BoardLayout = "list" | "kanban";
 export interface TaskNode {
   title: string;
   status: TaskStatus;
+  startDate: string | null;
   due: string | null;
   time: string | null;
   repeat: string | null;
@@ -31,6 +32,7 @@ export interface ListInfo {
 }
 
 export interface AddTaskDefaults {
+  startDate?: string | null;
   due?: string | null;
   time?: string | null;
   repeat?: string | null;
@@ -38,6 +40,8 @@ export interface AddTaskDefaults {
   urgent?: boolean;
   tags?: string[];
   note?: string[];
+  status?: TaskStatus;
+  completedAt?: string | null;
 }
 
 interface UndoEntry {
@@ -57,6 +61,7 @@ export function blankNode(): TaskNode {
   return {
     title: "",
     status: " ",
+    startDate: null,
     due: null,
     time: null,
     repeat: null,
@@ -101,6 +106,13 @@ export function parseTaskLine(line: string): TaskNode | null {
   if (pm) {
     node.postponed = Number(pm[1]) || 0;
     rest = rest.replace(pm[0], "");
+  }
+
+  const sm = /🛫\s*(\d{4}-\d{1,2}-\d{1,2})/.exec(rest);
+  if (sm) {
+    const p = sm[1].split("-");
+    node.startDate = `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
+    rest = rest.replace(sm[0], "");
   }
 
   const dm = /📅\s*(\d{4}-\d{1,2}-\d{1,2})/.exec(rest);
@@ -160,6 +172,7 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.tags && t.tags.length) {
     for (const tag of t.tags) s += ` #${tag}`;
   }
+  if (t.startDate) s += ` 🛫 ${t.startDate}`;
   if (t.due) s += ` 📅 ${t.due}`;
   if (t.time) s += ` ⏰ ${t.time}`;
   if (t.repeat) s += ` 🔁 ${t.repeat}`;
@@ -294,6 +307,16 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
   daySpan: 3,
 };
 
+/** 判断任务是否覆盖指定日期（支持单日任务与 🛫 开始 ~ 📅 结束 的持续多天任务） */
+export function taskCoversDate(t: TaskNode, dateStr: string): boolean {
+  if (t.startDate && t.due && t.startDate <= t.due) {
+    return dateStr >= t.startDate && dateStr <= t.due;
+  }
+  if (t.due) return t.due === dateStr;
+  if (t.startDate) return t.startDate === dateStr;
+  return false;
+}
+
 export function priorityOf(t: TaskNode): number {
   return (t.important ? 2 : 0) + (t.urgent ? 1 : 0);
 }
@@ -367,17 +390,18 @@ export class TaskStore extends Events {
   }
 
   allTags(): { tag: string; count: number }[] {
-    const map = new Map<string, number>();
+    const openMap = new Map<string, number>();
+    const allSet = new Set<string>();
     for (const l of this.lists) {
-      for (const t of l.tasks) {
-        if (t.status !== " ") continue;
+      walkTasks(l.tasks, (t) => {
         for (const tag of t.tags || []) {
-          map.set(tag, (map.get(tag) || 0) + 1);
+          allSet.add(tag);
+          if (t.status === " ") openMap.set(tag, (openMap.get(tag) || 0) + 1);
         }
-      }
+      });
     }
-    return [...map.entries()]
-      .map(([tag, count]) => ({ tag, count }))
+    return [...allSet]
+      .map((tag) => ({ tag, count: openMap.get(tag) || 0 }))
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, "zh"));
   }
 
@@ -728,14 +752,22 @@ export class TaskStore extends Events {
     if (!list || !input.trim()) return null;
     const p = parseSmartInput(input);
     const mergedTags = [...new Set([...(defaults?.tags || []), ...p.tags])];
+    const dueVal = p.due ?? defaults?.due ?? null;
+    const startVal = defaults?.startDate || null;
+    const finalStart = startVal && dueVal && startVal > dueVal ? dueVal : startVal;
+    const finalDue = startVal && dueVal && startVal > dueVal ? startVal : dueVal;
+    const stVal: TaskStatus = defaults?.status || " ";
     const node: TaskNode = {
       ...blankNode(),
       title: p.title,
-      due: p.due ?? defaults?.due ?? null,
+      status: stVal,
+      startDate: finalStart,
+      due: finalDue,
       time: p.time ?? defaults?.time ?? null,
       repeat: p.repeat ?? defaults?.repeat ?? null,
       important: p.important || !!defaults?.important,
       urgent: p.urgent || !!defaults?.urgent,
+      completedAt: stVal !== " " ? (defaults?.completedAt || finalDue || today()) : null,
       tags: mergedTags,
       note: defaults?.note ? [...defaults.note] : [],
     };
