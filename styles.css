@@ -2567,10 +2567,7 @@
     width: 100%;
     flex: 0 0 auto;
   }
-  .sx-rail-list-item,
-  .sx-rail-group-row {
-    display: none;
-  }
+  /* v5.3: 保留「我的清单」与分组标题在移动端抽屉中的完整展示 */
 }
 
 
@@ -4870,5 +4867,229 @@
   .modal .sx-appear-icons button.sx-appear-icon-btn {
     width: 44px !important;
     height: 44px !important;
+  }
+}
+
+
+/* ==========================================================================
+   v5.3 子任务层级区分（PC+手机）、持续多天徽章、创建并完成按钮、常驻标签与手机清单可见性
+   ========================================================================== */
+
+/* 1. 侧边栏防止 flex 压缩，确保「我的清单」与「标签」完整可滚 */
+.sx-rail > * {
+  flex-shrink: 0;
+}
+.sx-rail-empty-tag {
+  font-size: 11.5px;
+  color: #9ca3af;
+  padding: 5px 10px 8px;
+  line-height: 1.4;
+}
+.theme-dark .sx-rail-empty-tag {
+  color: #64748b;
+}
+
+/* 2. 子任务层级视觉区分（PC 端：清晰缩进 + 极细树状引导线 + 略小字号与柔和色阶） */
+.sx-root .sx-task.sx-is-subtask {
+  position: relative;
+  border-left: 1.5px solid rgba(15, 23, 42, 0.09);
+  padding-left: 8px;
+  margin-top: 1px;
+}
+.theme-dark .sx-root .sx-task.sx-is-subtask {
+  border-left-color: rgba(255, 255, 255, 0.11);
+}
+.sx-root .sx-task.sx-is-subtask.sx-depth-1 { margin-left: 24px; }
+.sx-root .sx-task.sx-is-subtask.sx-depth-2 { margin-left: 42px; }
+.sx-root .sx-task.sx-is-subtask.sx-depth-3 { margin-left: 58px; }
+.sx-root .sx-task.sx-is-subtask.sx-depth-4 { margin-left: 72px; }
+
+.sx-root .sx-task.sx-is-subtask > .sx-task-line {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+.sx-root .sx-task.sx-is-subtask > .sx-task-line .sx-task-title,
+.sx-root .sx-task.sx-is-subtask > .sx-task-line .sx-title-text {
+  font-size: 13px;
+  color: #4b5563;
+}
+.theme-dark .sx-root .sx-task.sx-is-subtask > .sx-task-line .sx-task-title,
+.theme-dark .sx-root .sx-task.sx-is-subtask > .sx-task-line .sx-title-text {
+  color: #cbd5e1;
+}
+.sx-root .sx-task.sx-is-subtask > .sx-task-line > button.sx-circle {
+  width: 15px;
+  height: 15px;
+  font-size: 9.5px;
+}
+.sx-sub-done-toggle.sx-depth-1 { padding-left: 34px; }
+.sx-sub-done-toggle.sx-depth-2 { padding-left: 52px; }
+.sx-sub-done-toggle.sx-depth-3 { padding-left: 68px; }
+.sx-sub-done-toggle.sx-depth-4 { padding-left: 82px; }
+
+/* 3. 多天持续任务徽章 & 弹窗/详情起止日期布局 */
+.sx-meta-span {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #2563eb;
+  font-size: 11px;
+  font-weight: 450;
+  white-space: nowrap;
+}
+.sx-meta-span.is-overdue {
+  background: rgba(225, 29, 72, 0.09);
+  color: #e11d48;
+}
+.theme-dark .sx-meta-span {
+  background: rgba(96, 165, 250, 0.14);
+  color: #60a5fa;
+}
+.theme-dark .sx-meta-span.is-overdue {
+  background: rgba(251, 113, 133, 0.16);
+  color: #fb7185;
+}
+
+.sx-add-sec-head,
+.sx-detail-date-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sx-add-span-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.10);
+  color: #2563eb;
+  font-size: 11px;
+  font-weight: 500;
+}
+.theme-dark .sx-add-span-badge {
+  background: rgba(96, 165, 250, 0.18);
+  color: #60a5fa;
+}
+.sx-add-date-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.85fr;
+  gap: 8px;
+}
+.sx-add-field-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.sx-add-field-cap {
+  font-size: 11px;
+  color: #9ca3af;
+  padding-left: 2px;
+}
+.theme-dark .sx-add-field-cap {
+  color: #64748b;
+}
+
+/* 4. 「✓ 创建并完成」绿色补录按钮 */
+.modal .sx-modal button.sx-btn-done-add,
+.sx-modal button.sx-btn-done-add {
+  background-color: rgba(22, 163, 74, 0.11) !important;
+  color: #15803d !important;
+  border: none !important;
+  font-weight: 500;
+}
+.modal .sx-modal button.sx-btn-done-add:hover,
+.sx-modal button.sx-btn-done-add:hover {
+  background-color: rgba(22, 163, 74, 0.18) !important;
+}
+.theme-dark .modal .sx-modal button.sx-btn-done-add,
+.theme-dark .sx-modal button.sx-btn-done-add {
+  background-color: rgba(34, 197, 94, 0.16) !important;
+  color: #4ade80 !important;
+}
+
+/* 5. 移动端专属（<= 760px，严格隔离不影响 PC）：子任务清晰缩进+小字号、抽屉首屏直达「我的清单」与「标签」、3 按钮不折行 */
+@media (max-width: 760px) {
+  /* 抽屉紧凑化：让「我的清单」直接在抽屉首屏露出，下滑即见「标签」 */
+  .sx-rail {
+    padding: 10px 10px 96px !important;
+  }
+  .sx-rail .sx-logo {
+    padding: 2px 4px 6px !important;
+    margin-bottom: 2px !important;
+  }
+  .sx-rail .sx-rail-group {
+    margin-top: 8px !important;
+    padding: 2px 8px !important;
+    font-size: 10.5px !important;
+  }
+  .sx-rail .sx-rail-item,
+  .sx-rail .sx-rail-list-item,
+  .sx-rail .sx-rail-tag-item {
+    display: flex !important;
+    padding: 6px 10px !important;
+    font-size: 13.5px !important;
+    min-height: 32px !important;
+  }
+
+  /* 移动端展开子任务：清晰缩进 + 竖向引导线 + 更小字号 + 更小圆圈（精准覆盖普通任务规则） */
+  .sx-root .sx-task.sx-is-subtask {
+    padding-left: 6px !important;
+    margin-top: 2px !important;
+  }
+  .sx-root .sx-task.sx-is-subtask.sx-depth-1 { margin-left: 20px !important; }
+  .sx-root .sx-task.sx-is-subtask.sx-depth-2 { margin-left: 34px !important; }
+  .sx-root .sx-task.sx-is-subtask.sx-depth-3 { margin-left: 46px !important; }
+  .sx-root .sx-task.sx-is-subtask.sx-depth-4 { margin-left: 56px !important; }
+
+  .sx-root .sx-task.sx-is-subtask > .sx-task-line {
+    grid-template-columns: 18px 1fr auto !important;
+    column-gap: 8px !important;
+    min-height: 36px !important;
+    padding: 7px 10px !important;
+  }
+  .sx-root .sx-task.sx-is-subtask > .sx-task-line > button.sx-circle {
+    width: 16px !important;
+    height: 16px !important;
+    font-size: 10px !important;
+  }
+  .sx-root .sx-task.sx-is-subtask > .sx-task-line .sx-task-title,
+  .sx-root .sx-task.sx-is-subtask > .sx-task-line .sx-title-text {
+    font-size: 13.5px !important;
+    line-height: 1.38 !important;
+    color: #4b5563 !important;
+  }
+  .theme-dark .sx-root .sx-task.sx-is-subtask > .sx-task-line .sx-task-title,
+  .theme-dark .sx-root .sx-task.sx-is-subtask > .sx-task-line .sx-title-text {
+    color: #cbd5e1 !important;
+  }
+  .sx-sub-done-toggle.sx-depth-1 { padding-left: 26px !important; }
+  .sx-sub-done-toggle.sx-depth-2 { padding-left: 40px !important; }
+  .sx-sub-done-toggle.sx-depth-3 { padding-left: 52px !important; }
+
+  /* 移动端新建事项弹窗：起止日期 2 列等宽 + 时间独立一行 + 底部 3 按钮整齐单行 */
+  .sx-add-date-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .sx-add-time-col {
+    grid-column: 1 / -1 !important;
+  }
+  .sx-modal-btns.sx-add-btns {
+    display: grid !important;
+    grid-template-columns: 0.72fr 1.18fr 1.1fr !important;
+    gap: 8px !important;
+  }
+  .modal .sx-modal .sx-add-btns button {
+    padding: 0 6px !important;
+    font-size: 13px !important;
+    white-space: nowrap !important;
+  }
+  .sx-detail .sx-detail-row.sx-detail-time-row {
+    grid-template-columns: 1fr !important;
   }
 }
