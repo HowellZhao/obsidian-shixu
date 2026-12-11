@@ -933,15 +933,14 @@
 }
 .sx-wikilink {
   color: var(--sx-title-ink);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--sx-primary) 65%, transparent);
-  text-decoration-style: dotted;
-  text-underline-offset: 3px;
+  text-decoration: none;
+  border-bottom: 1px dotted color-mix(in srgb, var(--sx-primary) 65%, transparent);
+  padding-bottom: 1px;
   cursor: pointer;
 }
 .sx-wikilink:hover {
   color: var(--sx-primary);
-  text-decoration-style: solid;
+  border-bottom-style: solid;
 }
 
 .sx-task.is-done {
@@ -951,7 +950,6 @@
   color: var(--sx-meta-ink);
   font-weight: 400;
   text-decoration: line-through;
-  text-decoration-color: var(--sx-meta-ink);
 }
 
 /* 辅助信息全部极浅弱化 */
@@ -4180,8 +4178,7 @@
     display: grid !important;
     grid-template-columns: 22px 1fr auto;
     grid-template-rows: auto auto;
-    column-gap: 10px !important;
-    row-gap: 3px !important;
+    gap: 3px 10px !important;
     align-items: center !important;
     min-height: 44px !important;
     padding: 10px 11px !important;
@@ -5047,7 +5044,7 @@
 
   .sx-root .sx-task.sx-is-subtask > .sx-task-line {
     grid-template-columns: 18px 1fr auto !important;
-    column-gap: 8px !important;
+    gap: 3px 8px !important;
     min-height: 36px !important;
     padding: 7px 10px !important;
   }
