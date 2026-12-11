@@ -22,6 +22,10 @@ export function parseDate(s: string | null | undefined): Date | null {
   return d;
 }
 
+export function parseDateOrToday(s: string | null | undefined): Date {
+  return parseDate(s) ?? new Date();
+}
+
 export function today(): string {
   return fmtDate(new Date());
 }
@@ -109,13 +113,13 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
     if (m) {
       const ok = fn(m);
       if (ok === false) return;
-      title = (title.slice(0, m.index) + " " + title.slice(m.index! + m[0].length)).replace(/\s+/g, " ").trim();
+      title = (title.slice(0, m.index) + " " + title.slice(m.index + m[0].length)).replace(/\s+/g, " ").trim();
     }
   };
 
   // 1. 提取 #标签（支持中英文、数字、下划线、斜杠、连字符）
   title = title
-    .replace(/(?:^|\s)#([\u4e00-\u9fa5a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag) => {
+    .replace(/(?:^|\s)#([\u4e00-\u9fa5a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag: string) => {
       if (!tags.includes(tag)) tags.push(tag);
       return " ";
     })

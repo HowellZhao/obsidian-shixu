@@ -1,11 +1,11 @@
 // 统计与复盘仪表盘 v3.2：KPI 四联卡（含周环比与近30天日均）+ 14/30天趋势切换 + 四象限分布 + 清单进度 + 本周已完成流水 + 一键复制日报/周报/月报 + 历史归档
 import { Notice, setIcon } from "obsidian";
-import { WEEKDAYS, addDays, fmtDate, overdueDays, pad, parseDate, today } from "./dates";
+import { WEEKDAYS, addDays, fmtDate, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
 import { TaskNode, TaskStore } from "./store";
 
 export function buildDailyMarkdownReport(store: TaskStore): string {
   const now = today();
-  const nowDate = parseDate(now)!;
+  const nowDate = parseDateOrToday(now);
   const tomorrow = fmtDate(addDays(nowDate, 1));
   const doneToday: { list: string; t: TaskNode }[] = [];
   const openToday: { list: string; t: TaskNode }[] = [];
@@ -47,7 +47,7 @@ export function buildDailyMarkdownReport(store: TaskStore): string {
 
 export function buildWeeklyMarkdownReport(store: TaskStore): string {
   const now = today();
-  const nowDate = parseDate(now)!;
+  const nowDate = parseDateOrToday(now);
   const weekStartDate = addDays(nowDate, -((nowDate.getDay() + 6) % 7));
   const weekStart = fmtDate(weekStartDate);
   const weekEnd = fmtDate(addDays(weekStartDate, 6));
@@ -61,7 +61,7 @@ export function buildWeeklyMarkdownReport(store: TaskStore): string {
     for (const t of l.tasks) {
       if (t.status === "x" && t.completedAt && t.completedAt >= weekStart && t.completedAt <= weekEnd) {
         if (!doneByList.has(l.name)) doneByList.set(l.name, []);
-        doneByList.get(l.name)!.push(t);
+        doneByList.get(l.name)?.push(t);
         totalDone++;
       } else if (t.status === " " && t.due && t.due > weekEnd && t.due <= nextWeekEnd) {
         nextWeekPlan.push({ list: l.name, t });
@@ -103,7 +103,7 @@ export function buildMonthlyMarkdownReport(store: TaskStore, year: number, month
       const ref = t.status === "x" ? (t.completedAt || t.due) : null;
       if (ref && ref.startsWith(prefix)) {
         if (!doneByList.has(l.name)) doneByList.set(l.name, []);
-        doneByList.get(l.name)!.push(t);
+        doneByList.get(l.name)?.push(t);
         activeDates.add(ref);
         totalDone++;
       }
@@ -143,7 +143,7 @@ export function renderStatsView(
 
   const trendDays = opts?.trendDays === 30 ? 30 : 14;
   const now = today();
-  const nowDate = parseDate(now)!;
+  const nowDate = parseDateOrToday(now);
   const weekStartDate = addDays(nowDate, -((nowDate.getDay() + 6) % 7));
   const weekStart = fmtDate(weekStartDate);
   const lastWeekStart = fmtDate(addDays(weekStartDate, -7));
@@ -181,7 +181,7 @@ export function renderStatsView(
           if (t.completedAt >= weekStart && t.completedAt <= now) {
             doneThisWeek++;
             if (!recentDoneByDay.has(t.completedAt)) recentDoneByDay.set(t.completedAt, []);
-            recentDoneByDay.get(t.completedAt)!.push({ list: l.name, task: t });
+            recentDoneByDay.get(t.completedAt)?.push({ list: l.name, task: t });
           } else if (t.completedAt >= lastWeekStart && t.completedAt <= lastWeekEnd) {
             doneLastWeek++;
           }
@@ -208,25 +208,29 @@ export function renderStatsView(
   const copyDay = topBtns.createEl("button", { cls: "sx-btn" });
   setIcon(copyDay.createSpan("sx-btn-ic"), "copy");
   copyDay.createSpan().setText("复制日报");
-  copyDay.addEventListener("click", async () => {
+  copyDay.addEventListener("click", () => {
+    void (async () => {
     try {
       await navigator.clipboard.writeText(buildDailyMarkdownReport(store));
       new Notice("今日日报已复制到剪贴板");
     } catch {
       new Notice("已生成日报");
     }
+    })();
   });
 
   const copyWeek = topBtns.createEl("button", { cls: "sx-btn-primary" });
   setIcon(copyWeek.createSpan("sx-btn-ic"), "copy");
   copyWeek.createSpan().setText("复制周报");
-  copyWeek.addEventListener("click", async () => {
+  copyWeek.addEventListener("click", () => {
+    void (async () => {
     try {
       await navigator.clipboard.writeText(buildWeeklyMarkdownReport(store));
       new Notice("本周周报已复制到剪贴板");
     } catch {
       new Notice("已生成周报");
     }
+    })();
   });
 
   const kpiGrid = wrap.createDiv("sx-kpi-grid");
@@ -352,7 +356,7 @@ export function renderStatsView(
       const dayBlock = logWrap.createDiv("sx-done-log-day");
       dayBlock.createDiv("sx-done-log-date").setText(`${dStr.slice(5)} ${dObj ? WEEKDAYS[dObj.getDay()] : ""}`);
       const itemsBox = dayBlock.createDiv("sx-done-log-items");
-      for (const it of recentDoneByDay.get(dStr)!) {
+      for (const it of recentDoneByDay.get(dStr) ?? []) {
         const row = itemsBox.createDiv("sx-done-log-row");
         row.createSpan("sx-done-log-check c-" + store.colorOf(it.list)).setText("✓");
         row.createSpan("sx-done-log-title").setText(it.task.title);

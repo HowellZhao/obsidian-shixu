@@ -1,6 +1,6 @@
 // 统一弹窗组件 v5.4：时光序风格精致「新建事项」弹窗（自动伸缩备注框+浅色属性区分+多天起止日期+四象限胶囊+创建并完成）、文本输入、删除确认、清单外观选择器
 import { App, Modal, Notice, setIcon } from "obsidian";
-import { addDays, diffDays, fmtDate, humanDate, humanRepeat, parseDate, parseSmartInput, today } from "./dates";
+import { addDays, diffDays, fmtDate, humanDate, humanRepeat, parseDate, parseDateOrToday, parseSmartInput, today } from "./dates";
 import { LIST_ICONS, PALETTE, TaskStore } from "./store";
 
 export function isImeEvent(ev: KeyboardEvent): boolean {
@@ -137,9 +137,9 @@ export class ConfirmModal extends Modal {
       cls: this.opts.danger ? "sx-btn sx-btn-danger-solid" : "sx-btn-primary",
       text: this.opts.confirmText || "确定",
     });
-    okBtn.addEventListener("click", async () => {
+    okBtn.addEventListener("click", () => {
       this.close();
-      await this.opts.onConfirm();
+      void this.opts.onConfirm();
     });
     window.setTimeout(() => okBtn.focus(), 30);
   }
@@ -221,9 +221,11 @@ export class ListAppearanceModal extends Modal {
 
     const btns = this.contentEl.createDiv("sx-modal-btns");
     btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
-    btns.createEl("button", { cls: "sx-btn-primary", text: "应用" }).addEventListener("click", async () => {
-      await this.store.setListAppearance(this.listName, selColor, selIcon);
-      this.close();
+    btns.createEl("button", { cls: "sx-btn-primary", text: "应用" }).addEventListener("click", () => {
+      void (async () => {
+        await this.store.setListAppearance(this.listName, selColor, selIcon);
+        this.close();
+      })();
     });
   }
 
@@ -278,7 +280,7 @@ export class AddTaskModal extends Modal {
 
     // 2. 快捷日期胶囊 + 精准起止日期/时间（浅天蓝柔和区分）
     const nowStr = today();
-    const nowDate = parseDate(nowStr)!;
+    const nowDate = parseDateOrToday(nowStr);
     const tmrStr = fmtDate(addDays(nowDate, 1));
     const afterTmrStr = fmtDate(addDays(nowDate, 2));
     const nextMonStr = fmtDate(addDays(nowDate, (8 - nowDate.getDay()) % 7 || 7));

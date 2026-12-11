@@ -156,7 +156,7 @@ export function parseTaskLine(line: string): TaskNode | null {
 
   // 解析原生 Obsidian #标签（空格或行首触发，不影响 [[笔记#章节]]）
   const tags: string[] = [];
-  rest = rest.replace(/(?:^|\s)#([\u4e00-\u9fa5a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag) => {
+  rest = rest.replace(/(?:^|\s)#([\u4e00-\u9fa5a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag: string) => {
     if (!tags.includes(tag)) tags.push(tag);
     return " ";
   });
@@ -196,8 +196,8 @@ export function parseMarkdown(text: string, idPrefix?: string): TaskNode[] {
       last = null;
       continue;
     }
-    const leadingMatch = /^[\t ]*/.exec(rawLine)!;
-    const indent = leadingMatch[0].replace(/\t/g, "  ").length;
+    const leadingMatch = /^[\t ]*/.exec(rawLine);
+    const indent = (leadingMatch ? leadingMatch[0] : "").replace(/\t/g, "  ").length;
     if (/^\s*>\s?/.test(rawLine)) {
       if (last) last.node.note.push(rawLine.replace(/^\s*>\s?/, ""));
       continue;

@@ -14,7 +14,7 @@ export default class ShixuPlugin extends Plugin {
     try {
       const raw: unknown = await this.loadData();
       if (raw && typeof raw === "object") {
-        loaded = raw as Partial<ShixuSettings>;
+        Object.assign(loaded, raw);
       }
     } catch (e) {
       console.error("[Shixu] Failed to parse data.json, falling back to defaults:", e);
