@@ -3,7 +3,7 @@
   "name": "Shixu",
   "version": "5.4.3",
   "minAppVersion": "1.7.2",
-  "description": "Obsidian 里的任务中枢：10 个视图（我的一天、四象限、小时级日程、绿色热力月历、统计复盘）、中文自然语言录入、全拖拽与多步撤销、一键 Markdown 日报。数据为纯 Markdown，存在你自己的库里，不联网、不注册；桌面与移动端双端可用。",
+  "description": "Minimalist Markdown task manager with My Day, Eisenhower matrix, hourly schedule, green monthly heatmap, and memos.",
   "author": "Howell",
   "isDesktopOnly": false
 }
