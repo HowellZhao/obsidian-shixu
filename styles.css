@@ -5093,3 +5093,404 @@
     grid-template-columns: 1fr !important;
   }
 }
+
+
+/* ==========================================================================
+   v5.4 任务输入弹窗 & 详情抽屉美学升级：自动伸缩备注框 + 浅色属性区分 + 左上角一键切换清单
+   ========================================================================== */
+
+/* 1. 备注输入框按文字内容自动调节高度（无手动拖拽角标，超长才平滑滚动） */
+.sx-auto-ta,
+.modal .sx-modal textarea.sx-auto-ta,
+.sx-detail textarea.sx-detail-note.sx-auto-ta {
+  height: var(--sx-ta-h, 54px) !important;
+  flex: 0 0 auto !important;
+  resize: none !important;
+  overflow-y: hidden !important;
+  line-height: 1.55 !important;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.sx-auto-ta.is-overflow,
+.modal .sx-modal textarea.sx-auto-ta.is-overflow,
+.sx-detail textarea.sx-detail-note.sx-auto-ta.is-overflow {
+  overflow-y: auto !important;
+}
+.modal .sx-modal textarea.sx-add-note-inp.sx-auto-ta {
+  min-height: 34px !important;
+  max-height: 220px !important;
+  padding: 6px 0 !important;
+}
+.sx-detail textarea.sx-detail-note.sx-auto-ta {
+  min-height: 38px !important;
+  max-height: 320px !important;
+  background-color: #faf9f6 !important;
+  border: 1px solid rgba(15, 23, 42, 0.06) !important;
+  border-radius: 12px !important;
+  padding: 8px 12px !important;
+  color: #1f2937 !important;
+}
+.sx-detail textarea.sx-detail-note.sx-auto-ta:focus {
+  background-color: #ffffff !important;
+  border-color: rgba(0, 113, 227, 0.28) !important;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.08) !important;
+}
+.theme-dark .sx-detail textarea.sx-detail-note.sx-auto-ta {
+  background-color: #22252f !important;
+  border-color: rgba(255, 255, 255, 0.07) !important;
+  color: #e5e7eb !important;
+}
+
+/* 2. 柔和浅色属性分组与控件（高雅低饱和度，一眼区分日期/清单/重复/标签） */
+.sx-prop-group.sx-prop-date {
+  background: rgba(37, 99, 235, 0.032);
+  border: 1px solid rgba(37, 99, 235, 0.08);
+  border-radius: 13px;
+  padding: 10px 12px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.theme-dark .sx-prop-group.sx-prop-date {
+  background: rgba(59, 130, 246, 0.07);
+  border-color: rgba(96, 165, 250, 0.14);
+}
+.sx-detail .sx-detail-sec {
+  margin: 2px 0;
+}
+
+/* 日期 & 时间控件：浅天蓝 */
+.sx-root input.sx-field-date,
+.modal .sx-modal input.sx-field-date,
+.sx-detail input.sx-field-date {
+  background-color: rgba(37, 99, 235, 0.068) !important;
+  border: 1px solid rgba(37, 99, 235, 0.11) !important;
+  border-radius: 10px !important;
+  color: #1e3a8a !important;
+}
+.sx-root input.sx-field-date:focus,
+.modal .sx-modal input.sx-field-date:focus,
+.sx-detail input.sx-field-date:focus {
+  background-color: #ffffff !important;
+  border-color: rgba(37, 99, 235, 0.36) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.10) !important;
+}
+.theme-dark .sx-root input.sx-field-date,
+.theme-dark .modal .sx-modal input.sx-field-date,
+.theme-dark .sx-detail input.sx-field-date {
+  background-color: rgba(59, 130, 246, 0.14) !important;
+  border-color: rgba(96, 165, 250, 0.20) !important;
+  color: #dbeafe !important;
+}
+
+/* 清单选择器（新建弹窗）：跟随所选清单主题色 */
+.modal .sx-modal select.sx-field-list {
+  background-color: color-mix(in srgb, var(--sx-c, #0071e3) 10%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--sx-c, #0071e3) 22%, transparent) !important;
+  color: var(--sx-c, #0071e3) !important;
+  font-weight: 500 !important;
+  border-radius: 10px !important;
+}
+
+/* 重复选择器：浅薰衣草紫 */
+.sx-root select.sx-field-repeat,
+.modal .sx-modal select.sx-field-repeat,
+.sx-detail select.sx-field-repeat {
+  background-color: rgba(124, 58, 237, 0.068) !important;
+  border: 1px solid rgba(124, 58, 237, 0.12) !important;
+  color: #5b21b6 !important;
+  border-radius: 10px !important;
+}
+.theme-dark .sx-root select.sx-field-repeat,
+.theme-dark .modal .sx-modal select.sx-field-repeat,
+.theme-dark .sx-detail select.sx-field-repeat {
+  background-color: rgba(167, 139, 250, 0.14) !important;
+  border-color: rgba(167, 139, 250, 0.22) !important;
+  color: #ddd6fe !important;
+}
+
+/* 标签输入与标签容器：浅薄荷青 */
+.modal .sx-modal input.sx-field-tag {
+  background-color: rgba(13, 148, 136, 0.068) !important;
+  border: 1px solid rgba(13, 148, 136, 0.13) !important;
+  color: #0f766e !important;
+  border-radius: 10px !important;
+}
+.theme-dark .modal .sx-modal input.sx-field-tag {
+  background-color: rgba(45, 212, 191, 0.12) !important;
+  border-color: rgba(45, 212, 191, 0.22) !important;
+  color: #99f6e4 !important;
+}
+.sx-detail .sx-detail-tags.sx-field-tag-box {
+  background: rgba(13, 148, 136, 0.045);
+  border: 1px solid rgba(13, 148, 136, 0.11);
+  border-radius: 11px;
+  padding: 7px 9px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.theme-dark .sx-detail .sx-detail-tags.sx-field-tag-box {
+  background: rgba(45, 212, 191, 0.08);
+  border-color: rgba(45, 212, 191, 0.18);
+}
+.sx-detail .sx-detail-tags.sx-field-tag-box .sx-detail-tag-pill {
+  background: rgba(13, 148, 136, 0.12);
+  color: #0f766e;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+}
+.theme-dark .sx-detail .sx-detail-tags.sx-field-tag-box .sx-detail-tag-pill {
+  background: rgba(45, 212, 191, 0.18);
+  color: #5eead4;
+}
+.sx-detail .sx-detail-tags.sx-field-tag-box .sx-tag-input {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  height: 26px !important;
+  padding: 0 4px !important;
+  min-width: 72px;
+  flex: 1;
+}
+
+/* 3. 任务详情页左上角：可直接点击切换的彩色清单胶囊 */
+.sx-detail .sx-detail-listpill.sx-detail-list-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--sx-c, #0071e3) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sx-c, #0071e3) 20%, transparent);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  max-width: 210px;
+}
+.sx-detail .sx-detail-listpill.sx-detail-list-picker:hover {
+  background-color: color-mix(in srgb, var(--sx-c, #0071e3) 18%, transparent);
+  border-color: color-mix(in srgb, var(--sx-c, #0071e3) 34%, transparent);
+}
+.sx-detail .sx-detail-list-picker select.sx-detail-list-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 2px !important;
+  margin: 0 !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: var(--sx-c, #0071e3) !important;
+  cursor: pointer;
+  outline: none !important;
+  max-width: 145px;
+  text-overflow: ellipsis;
+}
+.sx-detail .sx-detail-list-picker .sx-detail-list-chev {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sx-c, #0071e3);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.sx-detail .sx-detail-list-picker .sx-detail-list-chev svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* 4. 详情页整齐 2 列属性行 & 统一四象限优先级胶囊 */
+.sx-detail .sx-detail-row.sx-detail-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.sx-detail .sx-detail-pair input,
+.sx-detail .sx-detail-pair select {
+  width: 100%;
+  height: 34px;
+  padding: 0 9px;
+  font-size: 12.5px;
+}
+.sx-detail .sx-detail-pri-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill,
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: none !important;
+  background-color: #f3f4f6 !important;
+  color: #4b5563 !important;
+  font-size: 12px;
+  font-weight: 400;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.theme-dark .sx-detail .sx-detail-pri-pills button.sx-pri-pill,
+.theme-dark .sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon) {
+  background-color: #252832 !important;
+  color: #94a3b8 !important;
+}
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill.is-q1.is-on {
+  background-color: rgba(225, 29, 72, 0.12) !important;
+  color: #e11d48 !important;
+  font-weight: 500;
+}
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill.is-q2.is-on {
+  background-color: rgba(217, 119, 6, 0.13) !important;
+  color: #b45309 !important;
+  font-weight: 500;
+}
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill.is-q3.is-on {
+  background-color: rgba(37, 99, 235, 0.12) !important;
+  color: #2563eb !important;
+  font-weight: 500;
+}
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill.is-q4.is-on {
+  background-color: rgba(100, 116, 139, 0.14) !important;
+  color: #334155 !important;
+  font-weight: 500;
+}
+.theme-dark .sx-detail .sx-detail-pri-pills button.sx-pri-pill.is-q1.is-on { color: #fb7185 !important; }
+.theme-dark .sx-detail .sx-detail-pri-pills button.sx-pri-pill.is-q2.is-on { color: #fbbf24 !important; }
+.theme-dark .sx-detail .sx-detail-pri-pills button.sx-pri-pill.is-q3.is-on { color: #60a5fa !important; }
+.theme-dark .sx-detail .sx-detail-pri-pills button.sx-pri-pill.is-q4.is-on { color: #e2e8f0 !important; }
+
+/* 5. 新建事项弹窗编辑卡片柔和精致润色 */
+.modal .sx-addmodal .sx-add-editor-card {
+  background: #faf9f6 !important;
+  border: 1px solid rgba(15, 23, 42, 0.06) !important;
+  border-radius: 13px !important;
+  padding: 10px 13px !important;
+}
+.theme-dark .modal .sx-addmodal .sx-add-editor-card {
+  background: #22252f !important;
+  border-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+/* 6. 移动端专属（<= 760px，严格隔离不影响 PC）：左上角大触控清单胶囊 + 等高舒适控件 */
+@media (max-width: 760px) {
+  .sx-detail .sx-detail-listpill.sx-detail-list-picker {
+    height: 36px !important;
+    padding: 0 10px 0 8px !important;
+  }
+  .sx-detail .sx-detail-list-picker select.sx-detail-list-select {
+    height: 34px !important;
+    font-size: 14px !important;
+  }
+  .sx-detail .sx-detail-pair input,
+  .sx-detail .sx-detail-pair select {
+    height: 40px !important;
+    font-size: 14px !important;
+    padding: 0 11px !important;
+  }
+  .sx-detail .sx-detail-pri-pills {
+    gap: 8px !important;
+  }
+  .sx-detail .sx-detail-pri-pills button.sx-pri-pill,
+  .sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon) {
+    height: 32px !important;
+    padding: 0 12px !important;
+    font-size: 13px !important;
+  }
+  .sx-detail textarea.sx-detail-note.sx-auto-ta {
+    min-height: 40px !important;
+    padding: 9px 12px !important;
+  }
+}
+
+
+/* ==========================================================================
+   v5.4.2 任务详情抽屉三段式布局：顶栏固定 + 中间独立滚动 + 底部「完成/失败/打开文件/删除」固定不随滚动
+   ========================================================================== */
+.sx-detail {
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  gap: 0 !important;
+}
+.sx-detail .sx-detail-head {
+  flex: 0 0 auto !important;
+  padding: 14px 20px 10px !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  background: #ffffff;
+  z-index: 2;
+}
+.theme-dark .sx-detail .sx-detail-head {
+  background: #1c1e24;
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+.sx-detail .sx-detail-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px 20px 18px;
+}
+.sx-detail .sx-detail-btns {
+  flex: 0 0 auto !important;
+  margin-top: 0 !important;
+  padding: 12px 20px 14px !important;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  background: #ffffff;
+  z-index: 2;
+}
+.theme-dark .sx-detail .sx-detail-btns {
+  background: #1c1e24;
+  border-top-color: rgba(255, 255, 255, 0.07);
+}
+
+@media (max-width: 760px) {
+  .sx-main {
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  .sx-body {
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  .sx-detail {
+    height: 100% !important;
+    max-height: 100% !important;
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+  .sx-detail .sx-detail-head {
+    padding: 12px 16px 10px !important;
+  }
+  .sx-detail .sx-detail-body {
+    padding: 12px 16px 20px !important;
+    gap: 12px !important;
+  }
+  /* 手机端底部操作栏固定在 Obsidian 悬浮底栏正上方，永不随内容滚走且永不被遮挡 */
+  .sx-detail .sx-detail-btns {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    padding: 10px 14px calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .sx-detail .sx-detail-btns button {
+    height: 38px !important;
+    padding: 0 4px !important;
+    font-size: 13px !important;
+    white-space: nowrap !important;
+  }
+}
