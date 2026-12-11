@@ -1,7 +1,7 @@
 // 主视图 v3.0：极简专注架构 · 侧边栏可拖拽清单 + 列表/看板双模式 + 绿色热力月历滚动流 + 单列一周 + 多日层叠一天 + 小时时间轴日程 + 悬浮详情抽屉
 import { ItemView, Menu, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, today } from "./dates";
-import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, isImeEvent, renderSmartPreview } from "./modals";
+import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, isImeEvent, renderSmartPreview } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 
@@ -2948,81 +2948,16 @@ export class ShixuView extends ItemView {
         this.render();
       });
     });
-    const listPill = head.createDiv("sx-detail-listpill");
-    const ic = listPill.createSpan("sx-list-ic sx-list-ic-sm c-" + this.store.colorOf(list.name));
+
+    // 左上角清单胶囊支持直接点击切换所属清单（带主题色底 + 图标 + 下拉箭头）
+    const listColor = this.store.colorOf(list.name);
+    const listPill = head.createDiv(`sx-detail-listpill sx-detail-list-picker c-${listColor}`);
+    listPill.title = "点击切换所属清单";
+    const ic = listPill.createSpan(`sx-list-ic sx-list-ic-sm c-${listColor}`);
     setIcon(ic, this.store.iconOf(list.name));
-    listPill.createSpan().setText(list.name);
-
-    const close = head.createEl("button", { cls: "sx-icon-btn", title: "关闭" });
-    setIcon(close, "x");
-    close.addEventListener("click", () => {
-      this.selectedId = null;
-      this.render();
-    });
-
-    const title = el.createEl("input", { cls: "sx-detail-title", type: "text", value: t.title });
-    title.addEventListener("change", () => {
-      const v = title.value.trim();
-      if (!v) title.value = t.title;
-      else if (v !== t.title) void this.store.update(t.id, { title: v });
-    });
-    title.addEventListener("keydown", (ev) => {
-      if (!isImeEvent(ev) && ev.key === "Enter") title.blur();
-    });
-
-    const dateHead = el.createDiv("sx-detail-date-head");
-    dateHead.createSpan("sx-detail-label").setText("开始 / 截止日期");
-    if (t.startDate && t.due && t.startDate < t.due) {
-      dateHead.createSpan("sx-add-span-badge").setText(`持续 ${diffDays(t.startDate, t.due) + 1} 天`);
-    }
-    const spanRow = el.createDiv("sx-detail-row");
-    const startInp = spanRow.createEl("input", { type: "date", value: t.startDate || "", title: "开始日期（多天任务可选）" });
-    startInp.addEventListener("change", () => {
-      const nextStart = startInp.value || null;
-      const patch: Partial<TaskNode> = { startDate: nextStart };
-      if (nextStart && !t.due) patch.due = nextStart;
-      void this.store.update(t.id, patch);
-    });
-    const due = spanRow.createEl("input", { type: "date", value: t.due || "", title: "截止日期" });
-    due.addEventListener("change", () => void this.store.update(t.id, { due: due.value || null }));
-
-    const row = el.createDiv("sx-detail-row sx-detail-time-row");
-    const time = row.createEl("input", { type: "time", value: t.time || "", title: "具体时间（可选）" });
-    time.addEventListener("change", () => void this.store.update(t.id, { time: time.value || null }));
-
-    if (t.status === " ") {
-      const base = parseDate(today())!;
-      const quickRow = el.createDiv("sx-detail-row sx-detail-quick");
-      const q = (label: string, dateStr: string | null) =>
-        quickRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: label }).addEventListener("click", () => {
-          if (dateStr === null) void this.store.update(t.id, { due: null });
-          else void this.store.postpone(t.id, dateStr);
-        });
-      q("今天", today());
-      q("明天", fmtDate(addDays(base, 1)));
-      q("周末", fmtDate(addDays(base, (6 - base.getDay() + 7) % 7 || 6)));
-      q("下周", fmtDate(addDays(base, 7)));
-      q("下月", fmtDate(new Date(base.getFullYear(), base.getMonth() + 1, Math.min(base.getDate(), new Date(base.getFullYear(), base.getMonth() + 2, 0).getDate()))));
-      if (t.due) q("清除", null);
-    }
-
-    const metaRow = el.createDiv("sx-detail-row");
-    const rep = metaRow.createEl("select");
-    const options = ["", "every day", "every weekday", "every week", "every month", "every year"];
-    for (const o of options) {
-      const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" });
-      opt.value = o;
-    }
-    if (t.repeat && !options.includes(t.repeat)) {
-      const opt = rep.createEl("option", { text: humanRepeat(t.repeat) });
-      opt.value = t.repeat;
-    }
-    rep.value = t.repeat || "";
-    rep.addEventListener("change", () => void this.store.update(t.id, { repeat: rep.value || null }));
-
-    const ls = metaRow.createEl("select");
+    const ls = listPill.createEl("select", { cls: "sx-detail-list-select", title: "切换所属清单" });
     for (const l of this.store.lists) {
-      const opt = ls.createEl("option", { text: `清单：${l.name}` });
+      const opt = ls.createEl("option", { text: l.name });
       opt.value = l.name;
     }
     ls.value = list.name;
@@ -3038,21 +2973,194 @@ export class ShixuView extends ItemView {
         }
       })();
     });
+    const listChev = listPill.createSpan("sx-detail-list-chev");
+    setIcon(listChev, "chevron-down");
 
-    const flags = el.createDiv("sx-detail-row");
-    const mkFlag = (label: string, key: "important" | "urgent", cls: string) => {
-      const lab = flags.createEl("label", { cls: `sx-flag ${cls}` + (t[key] ? " is-on" : "") });
-      const cb = lab.createEl("input", { type: "checkbox" });
-      cb.checked = t[key];
-      lab.createSpan().setText(label);
-      cb.addEventListener("change", () => void this.store.update(t.id, { [key]: cb.checked }));
+    const close = head.createEl("button", { cls: "sx-icon-btn", title: "关闭" });
+    setIcon(close, "x");
+    close.addEventListener("click", () => {
+      this.selectedId = null;
+      this.render();
+    });
+
+    const body = el.createDiv("sx-detail-body");
+    const title = body.createEl("input", { cls: "sx-detail-title", type: "text", value: t.title });
+    title.addEventListener("change", () => {
+      const v = title.value.trim();
+      if (!v) title.value = t.title;
+      else if (v !== t.title) void this.store.update(t.id, { title: v });
+    });
+    title.addEventListener("keydown", (ev) => {
+      if (!isImeEvent(ev) && ev.key === "Enter") title.blur();
+    });
+
+    // 备注区（自动随文字内容调节高度）
+    body.createDiv("sx-detail-label").setText("备注");
+    const note = body.createEl("textarea", { cls: "sx-detail-note sx-auto-ta", placeholder: "输入备注" });
+    note.rows = 1;
+    note.value = t.note.join("\n");
+    window.requestAnimationFrame(() => autoSizeTextarea(note, 38, 320));
+    let noteTimer: number | null = null;
+    let noteDirty = false;
+    const flushNote = async (emit = false) => {
+      if (noteTimer !== null) {
+        window.clearTimeout(noteTimer);
+        noteTimer = null;
+      }
+      if (!noteDirty) return;
+      noteDirty = false;
+      const nextNote = note.value.split(/\r?\n/).filter((x) => x.trim());
+      if (nextNote.join("\n") !== t.note.join("\n")) {
+        await this.store.update(t.id, { note: nextNote }, emit);
+      }
     };
-    mkFlag("重要", "important", "is-imp");
-    mkFlag("紧急", "urgent", "is-urg");
-    if (t.postponed > 0) flags.createSpan("sx-detail-od-badge").setText(`顺延 ${t.postponed} 天`);
+    this.pendingDetailFlush = () => flushNote(false);
+    note.addEventListener("input", () => {
+      autoSizeTextarea(note, 38, 320);
+      noteDirty = true;
+      if (noteTimer !== null) window.clearTimeout(noteTimer);
+      noteTimer = window.setTimeout(() => void flushNote(false), 600);
+    });
+    note.addEventListener("blur", () => {
+      void flushNote(true);
+    });
 
-    el.createDiv("sx-detail-label").setText("标签");
-    const tagRow = el.createDiv("sx-detail-tags");
+    const subHead = body.createDiv("sx-detail-subhead");
+    subHead.createDiv("sx-detail-label").setText("子任务");
+    if (t.children.length) {
+      const done = t.children.filter((c) => c.status !== " ").length;
+      subHead.createSpan("sx-col-count").setText(`${done}/${t.children.length}`);
+    }
+
+    const renderDetailSub = (c: TaskNode) => {
+      const r = body.createDiv("sx-subtask" + (c.status !== " " ? " is-done" : ""));
+      const cb = r.createEl("input", { type: "checkbox" });
+      cb.checked = c.status !== " ";
+      cb.addEventListener("change", () => void this.store.toggle(c.id));
+      const ti = r.createEl("input", { type: "text", value: c.title });
+      ti.addEventListener("change", () => {
+        if (ti.value.trim()) void this.store.update(c.id, { title: ti.value.trim() });
+        else ti.value = c.title;
+      });
+      const del = r.createEl("button", { text: "×" });
+      del.addEventListener("click", () => void this.store.remove(c.id));
+    };
+    const openDetailSubs = t.children.filter((c) => c.status === " ");
+    const doneDetailSubs = t.children.filter((c) => c.status !== " ");
+    for (const c of openDetailSubs) renderDetailSub(c);
+    if (doneDetailSubs.length) {
+      const dKey = "detail:" + t.id;
+      const showDone = this.expandedDoneSubs.has(dKey);
+      const tog = body.createDiv("sx-sub-done-toggle sx-sub-done-detail");
+      setIcon(tog.createSpan("sx-done-chev"), showDone ? "chevron-down" : "chevron-right");
+      tog.createSpan().setText(`已完成子任务 (${doneDetailSubs.length})`);
+      tog.addEventListener("click", () => {
+        if (this.expandedDoneSubs.has(dKey)) this.expandedDoneSubs.delete(dKey);
+        else this.expandedDoneSubs.add(dKey);
+        this.render();
+      });
+      if (showDone) {
+        for (const c of doneDetailSubs) renderDetailSub(c);
+      }
+    }
+
+    const addSubBox = body.createDiv("sx-quickadd-box sx-sub-add-box");
+    setIcon(addSubBox.createSpan("sx-quickadd-ic"), "plus");
+    const addSub = addSubBox.createEl("input", { cls: "sx-sub-add", type: "text", placeholder: "" });
+    addSub.addEventListener("keydown", async (ev) => {
+      if (isImeEvent(ev)) return;
+      if (ev.key === "Enter" && addSub.value.trim()) {
+        ev.preventDefault();
+        this.focusSubtaskInput = true;
+        await this.store.addTask(list.name, addSub.value.trim(), t.id);
+        addSub.value = "";
+      }
+    });
+
+
+    // 日期、时间与重复属性分组卡片（柔和浅色区分）
+    const schedCard = body.createDiv("sx-detail-sec sx-prop-group sx-prop-date");
+    const dateHead = schedCard.createDiv("sx-detail-date-head");
+    dateHead.createSpan("sx-detail-label").setText("日期与重复");
+    if (t.startDate && t.due && t.startDate < t.due) {
+      dateHead.createSpan("sx-add-span-badge").setText(`持续 ${diffDays(t.startDate, t.due) + 1} 天`);
+    }
+    const spanRow = schedCard.createDiv("sx-detail-row sx-detail-pair");
+    const startWrap = spanRow.createDiv("sx-add-field-col");
+    startWrap.createSpan("sx-add-field-cap").setText("开始日期（多天可选）");
+    const startInp = startWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.startDate || "", title: "开始日期（多天任务可选）" });
+    startInp.addEventListener("change", () => {
+      const nextStart = startInp.value || null;
+      const patch: Partial<TaskNode> = { startDate: nextStart };
+      if (nextStart && !t.due) patch.due = nextStart;
+      void this.store.update(t.id, patch);
+    });
+    const dueWrap = spanRow.createDiv("sx-add-field-col");
+    dueWrap.createSpan("sx-add-field-cap").setText("截止日期");
+    const due = dueWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.due || "", title: "截止日期" });
+    due.addEventListener("change", () => void this.store.update(t.id, { due: due.value || null }));
+
+    const metaRow = schedCard.createDiv("sx-detail-row sx-detail-pair");
+    const timeWrap = metaRow.createDiv("sx-add-field-col");
+    timeWrap.createSpan("sx-add-field-cap").setText("时间");
+    const time = timeWrap.createEl("input", { cls: "sx-field-date", type: "time", value: t.time || "", title: "具体时间（可选）" });
+    time.addEventListener("change", () => void this.store.update(t.id, { time: time.value || null }));
+
+    const repWrap = metaRow.createDiv("sx-add-field-col");
+    repWrap.createSpan("sx-add-field-cap").setText("重复");
+    const rep = repWrap.createEl("select", { cls: "sx-field-repeat" });
+    const options = ["", "every day", "every weekday", "every week", "every month", "every year"];
+    for (const o of options) {
+      const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" });
+      opt.value = o;
+    }
+    if (t.repeat && !options.includes(t.repeat)) {
+      const opt = rep.createEl("option", { text: humanRepeat(t.repeat) });
+      opt.value = t.repeat;
+    }
+    rep.value = t.repeat || "";
+    rep.addEventListener("change", () => void this.store.update(t.id, { repeat: rep.value || null }));
+
+    if (t.status === " ") {
+      const base = parseDate(today())!;
+      const quickRow = schedCard.createDiv("sx-detail-row sx-detail-quick");
+      const q = (label: string, dateStr: string | null) =>
+        quickRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: label }).addEventListener("click", () => {
+          if (dateStr === null) void this.store.update(t.id, { due: null, startDate: null });
+          else void this.store.postpone(t.id, dateStr);
+        });
+      q("今天", today());
+      q("明天", fmtDate(addDays(base, 1)));
+      q("周末", fmtDate(addDays(base, (6 - base.getDay() + 7) % 7 || 6)));
+      q("下周", fmtDate(addDays(base, 7)));
+      q("下月", fmtDate(new Date(base.getFullYear(), base.getMonth() + 1, Math.min(base.getDate(), new Date(base.getFullYear(), base.getMonth() + 2, 0).getDate()))));
+      if (t.due || t.startDate) q("清除", null);
+    }
+
+    // 优先级：与「新建事项」弹窗统一的四象限彩色胶囊
+    const priHead = body.createDiv("sx-detail-date-head");
+    priHead.createSpan("sx-detail-label").setText("优先级");
+    if (t.postponed > 0) priHead.createSpan("sx-detail-od-badge").setText(`顺延 ${t.postponed} 天`);
+    const priPills = body.createDiv("sx-detail-pri-pills");
+    const priOpts = [
+      { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
+      { label: "重要", imp: true, urg: false, cls: "is-q2" },
+      { label: "紧急", imp: false, urg: true, cls: "is-q3" },
+      { label: "普通", imp: false, urg: false, cls: "is-q4" },
+    ];
+    for (const o of priOpts) {
+      const active = t.important === o.imp && t.urgent === o.urg;
+      const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` + (active ? " is-on" : "") });
+      b.createSpan("sx-pri-dot");
+      b.createSpan().setText(o.label);
+      b.addEventListener("click", () => {
+        if (!active) void this.store.update(t.id, { important: o.imp, urgent: o.urg });
+      });
+    }
+
+    // 标签区（柔和浅青底）
+    body.createDiv("sx-detail-label").setText("标签");
+    const tagRow = body.createDiv("sx-detail-tags sx-field-tag-box");
     for (const tg of t.tags || []) {
       const pill = tagRow.createSpan("sx-detail-tag-pill");
       pill.createSpan().setText("#" + tg);
@@ -3071,85 +3179,6 @@ export class ShixuView extends ItemView {
           void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
         }
         tagInput.value = "";
-      }
-    });
-
-    el.createDiv("sx-detail-label").setText("备注");
-    const note = el.createEl("textarea", { cls: "sx-detail-note" });
-    note.value = t.note.join("\n");
-    let noteTimer: number | null = null;
-    let noteDirty = false;
-    const flushNote = async (emit = false) => {
-      if (noteTimer !== null) {
-        window.clearTimeout(noteTimer);
-        noteTimer = null;
-      }
-      if (!noteDirty) return;
-      noteDirty = false;
-      const nextNote = note.value.split(/\r?\n/).filter((x) => x.trim());
-      if (nextNote.join("\n") !== t.note.join("\n")) {
-        await this.store.update(t.id, { note: nextNote }, emit);
-      }
-    };
-    this.pendingDetailFlush = () => flushNote(false);
-    note.addEventListener("input", () => {
-      noteDirty = true;
-      if (noteTimer !== null) window.clearTimeout(noteTimer);
-      noteTimer = window.setTimeout(() => void flushNote(false), 600);
-    });
-    note.addEventListener("blur", () => {
-      void flushNote(true);
-    });
-
-    const subHead = el.createDiv("sx-detail-subhead");
-    subHead.createDiv("sx-detail-label").setText("子任务");
-    if (t.children.length) {
-      const done = t.children.filter((c) => c.status !== " ").length;
-      subHead.createSpan("sx-col-count").setText(`${done}/${t.children.length}`);
-    }
-
-    const renderDetailSub = (c: TaskNode) => {
-      const r = el.createDiv("sx-subtask" + (c.status !== " " ? " is-done" : ""));
-      const cb = r.createEl("input", { type: "checkbox" });
-      cb.checked = c.status !== " ";
-      cb.addEventListener("change", () => void this.store.toggle(c.id));
-      const ti = r.createEl("input", { type: "text", value: c.title });
-      ti.addEventListener("change", () => {
-        if (ti.value.trim()) void this.store.update(c.id, { title: ti.value.trim() });
-        else ti.value = c.title;
-      });
-      const del = r.createEl("button", { text: "×" });
-      del.addEventListener("click", () => void this.store.remove(c.id));
-    };
-    const openDetailSubs = t.children.filter((c) => c.status === " ");
-    const doneDetailSubs = t.children.filter((c) => c.status !== " ");
-    for (const c of openDetailSubs) renderDetailSub(c);
-    if (doneDetailSubs.length) {
-      const dKey = "detail:" + t.id;
-      const showDone = this.expandedDoneSubs.has(dKey);
-      const tog = el.createDiv("sx-sub-done-toggle sx-sub-done-detail");
-      setIcon(tog.createSpan("sx-done-chev"), showDone ? "chevron-down" : "chevron-right");
-      tog.createSpan().setText(`已完成子任务 (${doneDetailSubs.length})`);
-      tog.addEventListener("click", () => {
-        if (this.expandedDoneSubs.has(dKey)) this.expandedDoneSubs.delete(dKey);
-        else this.expandedDoneSubs.add(dKey);
-        this.render();
-      });
-      if (showDone) {
-        for (const c of doneDetailSubs) renderDetailSub(c);
-      }
-    }
-
-    const addSubBox = el.createDiv("sx-quickadd-box sx-sub-add-box");
-    setIcon(addSubBox.createSpan("sx-quickadd-ic"), "plus");
-    const addSub = addSubBox.createEl("input", { cls: "sx-sub-add", type: "text", placeholder: "" });
-    addSub.addEventListener("keydown", async (ev) => {
-      if (isImeEvent(ev)) return;
-      if (ev.key === "Enter" && addSub.value.trim()) {
-        ev.preventDefault();
-        this.focusSubtaskInput = true;
-        await this.store.addTask(list.name, addSub.value.trim(), t.id);
-        addSub.value = "";
       }
     });
 

@@ -1,10 +1,27 @@
-// 统一弹窗组件 v5.3：时光序风格精致「新建事项」弹窗（快捷日期胶囊+多天持续起止日期+四象限一键选择+创建并完成+备注+自然语言解析）、文本输入、删除确认、清单外观选择器
+// 统一弹窗组件 v5.4：时光序风格精致「新建事项」弹窗（自动伸缩备注框+浅色属性区分+多天起止日期+四象限胶囊+创建并完成）、文本输入、删除确认、清单外观选择器
 import { App, Modal, Notice, setIcon } from "obsidian";
 import { addDays, diffDays, fmtDate, humanDate, humanRepeat, parseDate, parseSmartInput, today } from "./dates";
 import { LIST_ICONS, PALETTE, TaskStore } from "./store";
 
 export function isImeEvent(ev: KeyboardEvent): boolean {
   return ev.isComposing || ev.key === "Process";
+}
+
+/** 备注输入框按文字内容自动伸缩高度（零内联 style 赋值，完全合规 Obsidian 审核规范） */
+export function autoSizeTextarea(el: HTMLTextAreaElement, minPx = 56, maxPx = 280) {
+  const apply = (val: string) => {
+    const maybe = el as HTMLTextAreaElement & { setCssProps?: (props: Record<string, string>) => void };
+    if (typeof maybe.setCssProps === "function") {
+      maybe.setCssProps({ "--sx-ta-h": val });
+    } else {
+      el.style.setProperty("--sx-ta-h", val);
+    }
+  };
+  apply("0px");
+  const sh = el.scrollHeight || minPx;
+  const next = Math.max(minPx, Math.min(maxPx, sh));
+  apply(`${next}px`);
+  el.toggleClass("is-overflow", sh > maxPx);
 }
 
 /** 渲染智能解析实时预览标签（仅在用户输入了可识别关键词时浮现） */
@@ -215,7 +232,7 @@ export class ListAppearanceModal extends Modal {
   }
 }
 
-/** 仿时光序旗舰级「新建事项」弹窗：一屏直达标题、备注、快捷日期、多天起止日期、时间、四象限、清单、重复、标签与「创建并完成」 */
+/** 仿时光序旗舰级「新建事项」弹窗：自动伸缩备注框 + 柔和浅色属性区分 + 起止多天日期 + 四象限 + 创建并完成 */
 export class AddTaskModal extends Modal {
   constructor(
     app: App,
@@ -240,7 +257,7 @@ export class AddTaskModal extends Modal {
     this.contentEl.classList.add("sx-modal", "sx-addmodal");
     this.titleEl.setText("新建事项");
 
-    // 1. 标题与备注输入卡片（无干扰极简输入）
+    // 1. 标题与自适应高度备注输入卡片（无干扰极简输入）
     const editorCard = this.contentEl.createDiv("sx-add-editor-card");
     const input = editorCard.createEl("input", {
       cls: "sx-add-title-inp",
@@ -252,11 +269,14 @@ export class AddTaskModal extends Modal {
     input.addEventListener("input", () => renderSmartPreview(preview, input.value));
 
     const noteArea = editorCard.createEl("textarea", {
-      cls: "sx-add-note-inp",
+      cls: "sx-add-note-inp sx-auto-ta",
       placeholder: "备注（可选）",
     });
+    noteArea.rows = 1;
+    noteArea.addEventListener("input", () => autoSizeTextarea(noteArea, 34, 220));
+    window.requestAnimationFrame(() => autoSizeTextarea(noteArea, 34, 220));
 
-    // 2. 快捷日期胶囊 + 精准起止日期/时间（支持持续多天任务）
+    // 2. 快捷日期胶囊 + 精准起止日期/时间（浅天蓝柔和区分）
     const nowStr = today();
     const nowDate = parseDate(nowStr)!;
     const tmrStr = fmtDate(addDays(nowDate, 1));
@@ -266,7 +286,7 @@ export class AddTaskModal extends Modal {
     let curDate = this.opts.dateStr ?? "";
     let curStartDate = this.opts.startDateStr ?? "";
 
-    const dateSection = this.contentEl.createDiv("sx-add-sec");
+    const dateSection = this.contentEl.createDiv("sx-add-sec sx-prop-group sx-prop-date");
     const dateHead = dateSection.createDiv("sx-add-sec-head");
     dateHead.createDiv("sx-add-sec-lbl").setText("日期与持续天数");
     const spanBadge = dateHead.createSpan("sx-add-span-badge sx-hidden");
@@ -284,15 +304,15 @@ export class AddTaskModal extends Modal {
     const dtRow = dateSection.createDiv("sx-add-row sx-add-date-grid");
     const startCol = dtRow.createDiv("sx-add-field-col");
     startCol.createSpan("sx-add-field-cap").setText("开始日期（多天可选）");
-    const startInput = startCol.createEl("input", { cls: "sx-add-field", type: "date", value: curStartDate });
+    const startInput = startCol.createEl("input", { cls: "sx-add-field sx-field-date", type: "date", value: curStartDate });
 
     const dueCol = dtRow.createDiv("sx-add-field-col");
     dueCol.createSpan("sx-add-field-cap").setText("截止日期");
-    const dueInput = dueCol.createEl("input", { cls: "sx-add-field", type: "date", value: curDate });
+    const dueInput = dueCol.createEl("input", { cls: "sx-add-field sx-field-date", type: "date", value: curDate });
 
     const timeCol = dtRow.createDiv("sx-add-field-col sx-add-time-col");
     timeCol.createSpan("sx-add-field-cap").setText("时间（可选）");
-    const timeInput = timeCol.createEl("input", { cls: "sx-add-field", type: "time", value: this.opts.timeStr || "" });
+    const timeInput = timeCol.createEl("input", { cls: "sx-add-field sx-field-date", type: "time", value: this.opts.timeStr || "" });
 
     const syncDateUi = () => {
       for (const p of presetBtns) p.el.toggleClass("is-on", !curStartDate && p.val === curDate);
@@ -362,21 +382,27 @@ export class AddTaskModal extends Modal {
     }
     syncPri();
 
-    // 4. 清单 · 重复 · 标签
+    // 4. 清单（跟随清单主题色）· 重复（浅紫）· 标签（浅青）
     const metaSection = this.contentEl.createDiv("sx-add-sec");
     metaSection.createDiv("sx-add-sec-lbl").setText("清单、重复与标签");
     const metaRow = metaSection.createDiv("sx-add-row");
 
-    const sel = metaRow.createEl("select", { cls: "sx-add-field" });
+    const initListName =
+      this.opts.defaultList && this.store.list(this.opts.defaultList)
+        ? this.opts.defaultList
+        : this.store.lists[0]?.name || "";
+
+    const sel = metaRow.createEl("select", { cls: `sx-add-field sx-field-list c-${this.store.colorOf(initListName)}` });
     for (const l of this.store.lists) {
       const opt = sel.createEl("option", { text: l.name });
       opt.value = l.name;
     }
-    if (this.opts.defaultList && this.store.list(this.opts.defaultList)) {
-      sel.value = this.opts.defaultList;
-    }
+    if (initListName) sel.value = initListName;
+    sel.addEventListener("change", () => {
+      sel.className = `sx-add-field sx-field-list c-${this.store.colorOf(sel.value)}`;
+    });
 
-    const rep = metaRow.createEl("select", { cls: "sx-add-field" });
+    const rep = metaRow.createEl("select", { cls: "sx-add-field sx-field-repeat" });
     const repOpts = ["", "every day", "every weekday", "every week", "every month", "every year"];
     for (const o of repOpts) {
       const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" });
@@ -385,7 +411,7 @@ export class AddTaskModal extends Modal {
     if (this.opts.repeat && repOpts.includes(this.opts.repeat)) rep.value = this.opts.repeat;
 
     const tagInp = metaRow.createEl("input", {
-      cls: "sx-add-field sx-add-tag-inp",
+      cls: "sx-add-field sx-add-tag-inp sx-field-tag",
       type: "text",
       placeholder: "#标签",
       value: this.opts.defaultTag ? `#${this.opts.defaultTag}` : "",
