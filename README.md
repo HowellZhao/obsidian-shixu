@@ -18,7 +18,7 @@
 
 Most task plugins force a trade-off: either raw text lists that lack visual planning tools, or heavy databases that lock your tasks away from plain Markdown. **Shixu** gives you the speed and polish of a dedicated task app—while keeping every single task, subtask, note, and memo as clean, human-readable Markdown right in your vault.
 
-* **100% Pure Local Markdown, Zero Lock-in** — Every list is a standard `.md` file in your chosen folder (default `时序/事项`). YAML frontmatter and preamble content are always preserved. No hidden database, no cloud sync required, and **no auto-archiving**—full-history search always hits every completed task.
+* **100% Pure Local Markdown, Zero Lock-in** — Every list is a standard `.md` file in your chosen folder (default `Shixu/Tasks`, or `时序/事项` with a Chinese interface). YAML frontmatter and preamble content are always preserved. No hidden database, no cloud sync required, and **no auto-archiving**—full-history search always hits every completed task.
 
 * **From Daily Focus to Monthly Reflection** — Seamlessly switch across **10 views**: My Day, All & Custom Lists (List + Kanban), Eisenhower Matrix, Hourly Schedule, My Week, My Month Heatmap, Unscheduled, Recurring, Memos, and Analytics.
 
@@ -38,7 +38,7 @@ Most task plugins force a trade-off: either raw text lists that lack visual plan
 | **My Month** (`我的一月`) | Track consistency over time | 5-level GitHub-style **green completion heatmap** + independent continuous day stream + `Only Completed` filter + one-click **Copy Monthly Report** | 
 | **Unscheduled** (`待排期`) | Triage your backlog | Surface tasks without dates and schedule them in one click | 
 | **Recurring** (`重复`) | Manage habits & routines | Smart deduplication and automatic next-occurrence spawning on completion | 
-| **Memos** (`备忘录`) | Capture quick reference notes | Folder-categorized Markdown memos (default `时序/备忘录`) with instant Edit / Preview toggle (`Ctrl/Cmd + E`) | 
+| **Memos** (`备忘录`) | Capture quick reference notes | Folder-categorized Markdown memos (default `Shixu/Memos`, or `时序/备忘录` with a Chinese interface) with instant Edit / Preview toggle (`Ctrl/Cmd + E`) | 
 | **Analytics** (`统计复盘`) | Review execution trends | 2×2 KPI summary cards, completion trend bar chart, and per-list distribution | 
 
 ## 🔥 Standout Capabilities
@@ -138,9 +138,11 @@ color: "#2563eb"
 
 * **Default View**: Choose which view opens first (default: `My Day`).
 
-* **Tasks Folder**: Vault folder storing your list `.md` files (default: `时序/事项`).
+* **Tasks Folder**: Vault folder storing your list `.md` files (default: `Shixu/Tasks`; `时序/事项` with a Chinese interface).
 
-* **Memos Folder**: Vault folder storing categorized memo notes (default: `时序/备忘录`).
+* **Memos Folder**: Vault folder storing categorized memo notes (default: `Shixu/Memos`; `时序/备忘录` with a Chinese interface).
+
+  The default folders are chosen from Obsidian's language on the plugin's first start and saved, so changing the language later does not move your data. Vaults that already contain `时序/事项` or `时序/备忘录` keep using them.
 
 * **Default Sort Mode**: `Smart (Priority first)`, `Time first`, or `Manual drag order`.
 
@@ -170,7 +172,7 @@ npm run build
 
 ### 🌟 核心亮点
 
-* **纯本地 Markdown，数据零锁定**：每个清单就是一个 `.md` 文件（默认存于 `时序/事项`），完整保留 YAML Frontmatter 与正文前言；不自动归档，历史已完成任务随时全文检索命中。
+* **纯本地 Markdown，数据零锁定**：每个清单就是一个 `.md` 文件（中文界面默认存于 `时序/事项`，其他语言为 `Shixu/Tasks`；首次启动时按当时的语言确定并保存），完整保留 YAML Frontmatter 与正文前言；不自动归档，历史已完成任务随时全文检索命中。
 
 * **10 大核心视图，覆盖「计划 → 执行 → 复盘」全闭环**：
 

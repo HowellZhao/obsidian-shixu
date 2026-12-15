@@ -2,7 +2,7 @@ import { App, Notice, Plugin, PluginSettingTab, Setting, TAbstractFile, Workspac
 import { tr } from "./i18n";
 import { AddTaskModal } from "./modals";
 import { buildDailyMarkdownReport } from "./stats";
-import { DEFAULT_SETTINGS, ShixuSettings, SortMode, TaskStore } from "./store";
+import { DEFAULT_SETTINGS, ShixuSettings, SortMode, TaskStore, resolveInitialFolders } from "./store";
 import { Section, ShixuView, VIEW_TYPE_SHIXU } from "./view";
 
 export default class ShixuPlugin extends Plugin {
@@ -25,6 +25,13 @@ export default class ShixuPlugin extends Plugin {
     this.settings.hideDoneByView = Object.assign({}, DEFAULT_SETTINGS.hideDoneByView, loaded.hideDoneByView || {});
     this.settings.listColors = Object.assign({}, loaded.listColors || {});
     this.settings.listIcons = Object.assign({}, loaded.listIcons || {});
+
+    // 首次启动：按此时的界面语言确定默认文件夹并立即保存，之后切换 Obsidian 语言也不会改变文件夹
+    const initialFolders = await resolveInitialFolders(loaded, (p) => this.app.vault.adapter.exists(p));
+    if (Object.keys(initialFolders).length) {
+      Object.assign(this.settings, initialFolders);
+      await this.saveSettings();
+    }
 
     this.store = new TaskStore(this.app, () => this.settings);
     this.store.saveSettings = () => this.saveSettings();
@@ -166,7 +173,7 @@ class ShixuSettingTab extends PluginSettingTab {
       .setName(tr("settings.taskFolder"))
       .setDesc(tr("settings.taskFolderDesc"))
       .addText((t) =>
-        t.setValue(this.plugin.settings.folder).onChange((v) => {
+        t.setPlaceholder(DEFAULT_SETTINGS.folder).setValue(this.plugin.settings.folder).onChange((v) => {
           this.plugin.settings.folder = v.trim() || DEFAULT_SETTINGS.folder;
           void (async () => {
             await this.plugin.saveSettings();
@@ -180,7 +187,7 @@ class ShixuSettingTab extends PluginSettingTab {
       .setName(tr("settings.memoFolder"))
       .setDesc(tr("settings.memoFolderDesc"))
       .addText((t) =>
-        t.setValue(this.plugin.settings.memoFolder).onChange((v) => {
+        t.setPlaceholder(DEFAULT_SETTINGS.memoFolder).setValue(this.plugin.settings.memoFolder).onChange((v) => {
           this.plugin.settings.memoFolder = v.trim() || DEFAULT_SETTINGS.memoFolder;
           void (async () => {
             await this.plugin.saveSettings();

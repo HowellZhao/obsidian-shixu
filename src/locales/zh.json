@@ -127,6 +127,10 @@
     ],
     "yesterday": "昨天"
   },
+  "defaults": {
+    "memoFolder": "时序/备忘录",
+    "taskFolder": "时序/事项"
+  },
   "help": {
     "sections": [
       {

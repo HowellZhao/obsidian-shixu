@@ -293,9 +293,10 @@ export interface ShixuSettings {
 }
 
 export const DEFAULT_LIST_ORDER = ["项目", "事业", "passion项目", "精进", "desert", "free", "投资计划", "家庭生活"];
+/** 默认文件夹按当前界面语言本地化；首次启动时写入设置并保存，之后切换语言不会改变文件夹 */
 export const DEFAULT_SETTINGS: ShixuSettings = {
-  folder: "时序/事项",
-  memoFolder: "时序/备忘录",
+  folder: tr("defaults.taskFolder"),
+  memoFolder: tr("defaults.memoFolder"),
   defaultSection: "day",
   hideDone: false,
   hideDoneByView: { tasks: true, plan: true, month: false },
@@ -371,6 +372,27 @@ export const LIST_ICONS: { id: string; label: string }[] = [
 ];
 
 const FAKE_REPEAT_NAMES = new Set(["每天", "工作日", "每个工作日", "每周", "每月", "每年", "自定义"]);
+
+/** 旧版本固定使用的中文默认文件夹：从未保存过设置、但库中已有这些文件夹的老用户继续沿用 */
+export const LEGACY_DEFAULT_FOLDERS = { folder: "时序/事项", memoFolder: "时序/备忘录" } as const;
+
+type FolderSettings = Pick<ShixuSettings, "folder" | "memoFolder">;
+
+/**
+ * 为尚未保存的文件夹设置确定初始值：库中已有旧版中文默认文件夹则沿用，否则使用当前语言的默认文件夹。
+ * 返回需要补全的字段（已保存的字段不返回）。
+ */
+export async function resolveInitialFolders(
+  saved: Partial<ShixuSettings>,
+  exists: (path: string) => Promise<boolean>
+): Promise<Partial<FolderSettings>> {
+  const out: Partial<FolderSettings> = {};
+  for (const key of ["folder", "memoFolder"] as const) {
+    if (saved[key]) continue;
+    out[key] = (await exists(LEGACY_DEFAULT_FOLDERS[key])) ? LEGACY_DEFAULT_FOLDERS[key] : DEFAULT_SETTINGS[key];
+  }
+  return out;
+}
 
 export class TaskStore extends Events {
   lists: ListInfo[] = [];

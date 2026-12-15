@@ -95,3 +95,17 @@ assert(tr("common.newTaskIn", { name: "<Inbox>" }) === 'New task in "<Inbox>"', 
 setLang("zh");
 assert(tr("view.matchedTasks", { count: 3 }) === "共 3 项", tr("view.matchedTasks", { count: 3 }));
 assert(humanRepeat("every 2 weeks") === "每2周" && humanRepeat("every year") === "每年", "中文重复规则");
+
+// ---- 首次启动的默认文件夹（模块加载时语言为英文：node 环境无 localStorage） ----
+import { resolveInitialFolders } from "../src/store";
+void (async () => {
+  const none = async () => false;
+  let r = await resolveInitialFolders({}, none);
+  assert(r.folder === "Shixu/Tasks" && r.memoFolder === "Shixu/Memos", `新用户使用当前语言默认文件夹 ${JSON.stringify(r)}`);
+  r = await resolveInitialFolders({}, async (p) => p === "时序/事项");
+  assert(r.folder === "时序/事项" && r.memoFolder === "Shixu/Memos", `老用户沿用已存在的中文文件夹 ${JSON.stringify(r)}`);
+  r = await resolveInitialFolders({ folder: "Work", memoFolder: "Notes" }, async () => true);
+  assert(!Object.keys(r).length, "已保存的设置保持不变");
+  r = await resolveInitialFolders({ folder: "Work" }, none);
+  assert(!("folder" in r) && r.memoFolder === "Shixu/Memos", "只补全缺失的字段");
+})();

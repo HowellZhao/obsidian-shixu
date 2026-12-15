@@ -127,6 +127,10 @@
     ],
     "yesterday": "Yesterday"
   },
+  "defaults": {
+    "memoFolder": "Shixu/Memos",
+    "taskFolder": "Shixu/Tasks"
+  },
   "help": {
     "sections": [
       {
