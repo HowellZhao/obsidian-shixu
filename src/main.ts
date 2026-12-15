@@ -12,6 +12,7 @@ import {
   getFieldNames,
   isValidFieldName,
   resolveInitialSettings,
+  setEmojiShorthands,
   setFieldNames,
 } from "./store";
 import { Section, ShixuView, VIEW_TYPE_SHIXU } from "./view";
@@ -38,6 +39,7 @@ export default class ShixuPlugin extends Plugin {
     this.settings.listIcons = Object.assign({}, loaded.listIcons || {});
 
     this.settings.fieldNames = Object.assign({}, loaded.fieldNames || DEFAULT_SETTINGS.fieldNames);
+    this.settings.emojiShorthands = loaded.emojiShorthands === true;
     this.settings.quickAddLanguages = [...(loaded.quickAddLanguages || DEFAULT_SETTINGS.quickAddLanguages)];
 
     // 首次启动：按此时的界面语言确定默认文件夹与字段名并立即保存，之后切换 Obsidian 语言也不会改变它们
@@ -47,6 +49,7 @@ export default class ShixuPlugin extends Plugin {
       await this.saveSettings();
     }
     setFieldNames(this.settings.fieldNames);
+    setEmojiShorthands(this.settings.emojiShorthands);
     setQuickAddLanguages(this.settings.quickAddLanguages);
 
     this.store = new TaskStore(this.app, () => this.settings);
@@ -261,6 +264,18 @@ class ShixuSettingTab extends PluginSettingTab {
   private displayFieldSettings(containerEl: HTMLElement) {
     new Setting(containerEl).setName(tr("settings.fieldsHeading")).setDesc(tr("settings.fieldsDesc")).setHeading();
 
+    new Setting(containerEl)
+      .setName(tr("settings.emojiShorthands"))
+      .setDesc(tr("settings.emojiShorthandsDesc"))
+      .addToggle((toggle) => {
+        toggle.setValue(this.plugin.settings.emojiShorthands);
+        toggle.onChange(async (on) => {
+          this.plugin.settings.emojiShorthands = on;
+          await this.plugin.saveSettings();
+          await this.plugin.store.applyFieldFormat({ emoji: on });
+        });
+      });
+
     const rows: { key: keyof FieldNames; name: string; desc: string }[] = [
       { key: "important", name: tr("settings.fieldImportant"), desc: tr("settings.fieldImportantDesc") },
       { key: "urgent", name: tr("settings.fieldUrgent"), desc: tr("settings.fieldUrgentDesc") },
@@ -298,7 +313,7 @@ class ShixuSettingTab extends PluginSettingTab {
     input.value = value;
     this.plugin.settings.fieldNames = next;
     await this.plugin.saveSettings();
-    await this.plugin.store.applyFieldNames(next);
+    await this.plugin.store.applyFieldFormat({ names: next });
   }
 
   /** 快捷输入解析语言：每种语言一个开关，说明中列出该语言识别的关键词与写法 */

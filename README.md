@@ -28,18 +28,18 @@ Most task plugins force a trade-off: either raw text lists that lack visual plan
 
 ## 🧭 10 Purpose-Built Views
 
-| View | What It Does | Highlights | 
-| ----- | ----- | ----- | 
-| **My Day** (`我的一天`) | Your daily command center | `Today / 3 Days / 7 Days` stacked cards, completion progress bar, auto-postpone overdue tasks, one-click **Copy Daily Report** | 
-| **All & Custom Lists** (`全部 / 我的清单`) | Organize by project or area | Draggable list order, 16 icons × 12 colors, **List / Kanban** dual layout, quick filters (`Today / Overdue / Important / Urgent / Repeat / #Tag`) | 
-| **Eisenhower Matrix** (`四象限`) | Prioritize by impact & urgency | Unified 4-quadrant semantic palette (Q1 Rose, Q2 Amber, Q3 Sky, Q4 Slate), filter by List / `#Tag` / Date, single-quadrant zoom | 
-| **Hourly Schedule** (`日程`) | Time-block your day | `07:00–23:00` timeline with live current-time line, All-Day strip, desktop drag-to-schedule | 
-| **My Week** (`我的一周`) | See the week at a glance | Clean single-column 7-day vertical stream with multi-day task continuation | 
-| **My Month** (`我的一月`) | Track consistency over time | 5-level GitHub-style **green completion heatmap** + independent continuous day stream + `Only Completed` filter + one-click **Copy Monthly Report** | 
-| **Unscheduled** (`待排期`) | Triage your backlog | Surface tasks without dates and schedule them in one click | 
-| **Recurring** (`重复`) | Manage habits & routines | Smart deduplication and automatic next-occurrence spawning on completion | 
-| **Memos** (`备忘录`) | Capture quick reference notes | Folder-categorized Markdown memos (default `Shixu/Memos`, or `时序/备忘录` with a Chinese interface) with instant Edit / Preview toggle (`Ctrl/Cmd + E`) | 
-| **Analytics** (`统计复盘`) | Review execution trends | 2×2 KPI summary cards, completion trend bar chart, and per-list distribution | 
+| View | What It Does | Highlights |
+| ----- | ----- | ----- |
+| **My Day** (`我的一天`) | Your daily command center | `Today / 3 Days / 7 Days` stacked cards, completion progress bar, auto-postpone overdue tasks, one-click **Copy Daily Report** |
+| **All & Custom Lists** (`全部 / 我的清单`) | Organize by project or area | Draggable list order, 16 icons × 12 colors, **List / Kanban** dual layout, quick filters (`Today / Overdue / Important / Urgent / Repeat / #Tag`) |
+| **Eisenhower Matrix** (`四象限`) | Prioritize by impact & urgency | Unified 4-quadrant semantic palette (Q1 Rose, Q2 Amber, Q3 Sky, Q4 Slate), filter by List / `#Tag` / Date, single-quadrant zoom |
+| **Hourly Schedule** (`日程`) | Time-block your day | `07:00–23:00` timeline with live current-time line, All-Day strip, desktop drag-to-schedule |
+| **My Week** (`我的一周`) | See the week at a glance | Clean single-column 7-day vertical stream with multi-day task continuation |
+| **My Month** (`我的一月`) | Track consistency over time | 5-level GitHub-style **green completion heatmap** + independent continuous day stream + `Only Completed` filter + one-click **Copy Monthly Report** |
+| **Unscheduled** (`待排期`) | Triage your backlog | Surface tasks without dates and schedule them in one click |
+| **Recurring** (`重复`) | Manage habits & routines | Smart deduplication and automatic next-occurrence spawning on completion |
+| **Memos** (`备忘录`) | Capture quick reference notes | Folder-categorized Markdown memos (default `Shixu/Memos`, or `时序/备忘录` with a Chinese interface) with instant Edit / Preview toggle (`Ctrl/Cmd + E`) |
+| **Analytics** (`统计复盘`) | Review execution trends | 2×2 KPI summary cards, completion trend bar chart, and per-list distribution |
 
 ## 🔥 Standout Capabilities
 
@@ -85,36 +85,42 @@ color: "#2563eb"
 
 ```
 
-| Token | Meaning | 
-| ----- | ----- | 
-| `- [ ]` / `- [x]` / `- [-]` | Open / Completed (`✅ YYYY-MM-DD`) / Failed or Cancelled | 
-| `⏫` / `🔺` | Important / Urgent (maps directly to Eisenhower Quadrants) | 
-| `🛫 YYYY-MM-DD` | Start Date (pair with `📅` for multi-day tasks) | 
-| `📅 YYYY-MM-DD` | Due Date | 
-| `⏰ HH:MM` | Scheduled Time (places task on the Hourly Schedule) | 
-| `🔁 ...` | Recurrence rule (e.g. `every day`, `every week`, `every month`, `every weekday`) | 
-| `#tag` | Tag (indexed in the sidebar Tag Overview and filterable across views) | 
-| 4-space indent | Subtasks (`- [ ] ...`) or multi-line task notes | 
+| Token | Meaning |
+| ----- | ----- |
+| `- [ ]` / `- [x]` / `- [-]` | Open / Completed (`✅ YYYY-MM-DD`) / Failed or Cancelled |
+| `⏫` / `🔺` | Important / Urgent (maps directly to Eisenhower Quadrants) |
+| `[important::yes]` / `[urgent::yes]` | Important / Urgent (maps directly to Eisenhower Quadrants) |
+| `[postponed::N]` | Number of days the task was auto-postponed |
+| `🛫 YYYY-MM-DD` | Start Date (pair with `📅` for multi-day tasks) |
+| `📅 YYYY-MM-DD` | Due Date |
+| `⏰ HH:MM` | Scheduled Time (places task on the Hourly Schedule) |
+| `🔁 ...` | Recurrence rule (e.g. `every day`, `every week`, `every month`, `every weekday`) |
+| `#tag` | Tag (indexed in the sidebar Tag Overview and filterable across views) |
+| 4-space indent | Subtasks (`- [ ] ...`) or multi-line task notes |
+
+The field names are configurable under **Settings → Markdown fields**. They default to the language Obsidian uses on the plugin's first start (`[important::yes]` in English, `[重要::是]` in Chinese); installations from before this setting existed keep the Chinese names. The configured names and the built-in English and Chinese names are recognized when reading. Changing a name does not rewrite existing files: a list is written with the new name only when the plugin next saves it, so lines that still use a previous custom name are no longer recognized as flagged.
+
+Important and urgent are written as the `⏫` / `🔺` emojis shown above when **Settings → Markdown fields → Use emoji shorthands** is on, and as the `[important::yes]` / `[urgent::yes]` fields when it is off (the default). Both forms are always recognized when reading, so switching the option does not rewrite existing files: a list switches to the new form the next time the plugin saves it. Postponed days are always written as a field.
 
 ## 💻 Desktop & Mobile Experience
 
-|  | Desktop | Mobile | 
-| ----- | ----- | ----- | 
-| **Layout** | Full sidebar + main workspace + right detail drawer | Compact 48px single-row header + slide-out `☰` drawer | 
-| **Interactions** | Keyboard shortcuts, drag-and-drop list/schedule ordering | 40×40px circle touch targets, 500ms long-press task menu, swipe-to-close drawers | 
-| **Detail View** | Resizable/pinned side drawer with instant autosave | Full-screen sheet with pinned 4-button footer & safe-area clearance above mobile toolbar | 
-| **Month View** | Split calendar heatmap + scrolling day stream | Fixed top heatmap + independently scrollable bottom day stream | 
+|  | Desktop | Mobile |
+| ----- | ----- | ----- |
+| **Layout** | Full sidebar + main workspace + right detail drawer | Compact 48px single-row header + slide-out `☰` drawer |
+| **Interactions** | Keyboard shortcuts, drag-and-drop list/schedule ordering | 40×40px circle touch targets, 500ms long-press task menu, swipe-to-close drawers |
+| **Detail View** | Resizable/pinned side drawer with instant autosave | Full-screen sheet with pinned 4-button footer & safe-area clearance above mobile toolbar |
+| **Month View** | Split calendar heatmap + scrolling day stream | Fixed top heatmap + independently scrollable bottom day stream |
 
 ### ⌨️ Keyboard Shortcuts
 
-| Shortcut | Action | 
-| ----- | ----- | 
-| `N` | Quick-add task (inherits current list, date, or quadrant) | 
-| `/` | Focus full-history instant search | 
-| `↑` / `↓` | Navigate through visible tasks | 
-| `Ctrl/Cmd + Z` | Undo last task action | 
-| `Ctrl/Cmd + E` | Toggle Edit / Preview mode in Memos | 
-| `Esc` | Close detail drawer, exit batch/zoom mode, or clear search & tag filter | 
+| Shortcut | Action |
+| ----- | ----- |
+| `N` | Quick-add task (inherits current list, date, or quadrant) |
+| `/` | Focus full-history instant search |
+| `↑` / `↓` | Navigate through visible tasks |
+| `Ctrl/Cmd + Z` | Undo last task action |
+| `Ctrl/Cmd + E` | Toggle Edit / Preview mode in Memos |
+| `Esc` | Close detail drawer, exit batch/zoom mode, or clear search & tag filter |
 
 ## 📦 Installation
 

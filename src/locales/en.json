@@ -221,6 +221,8 @@
     "defaultSortOrder": "Default sort order",
     "defaultView": "Default view",
     "defaultViewDesc": "The view shown when the plugin opens (\"My day\" recommended)",
+    "emojiShorthands": "Use emoji shorthands",
+    "emojiShorthandsDesc": "Write ⏫ for important and 🔺 for urgent instead of the [important::yes] / [urgent::yes] fields. Both forms are always recognized when reading. Switching does not rewrite existing files: a list uses the new form the next time the plugin saves it. Postponed days are always written as a field.",
     "fieldDefaults": "Default: {{en}} (English), {{zh}} (Chinese).",
     "fieldImportant": "Important field",
     "fieldImportantDesc": "Marks a task as important (matrix quadrants Ⅰ and Ⅱ). Written as [name::yes].",

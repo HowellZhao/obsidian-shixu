@@ -221,6 +221,8 @@
     "defaultSortOrder": "默认排序方式",
     "defaultView": "默认打开页面",
     "defaultViewDesc": "每次打开插件时默认显示的视图（推荐「我的一天」）",
+    "emojiShorthands": "使用表情简写",
+    "emojiShorthandsDesc": "用 ⏫ 表示重要、🔺 表示紧急，代替 [重要::是] / [紧急::是] 字段。读取时两种写法始终都能识别。切换不会重写现有文件：清单在插件下次保存时才使用新写法。顺延天数始终写为字段。",
     "fieldDefaults": "默认值：{{en}}（英文）、{{zh}}（中文）。",
     "fieldImportant": "“重要”字段名",
     "fieldImportantDesc": "标记事项为重要（四象限 Ⅰ、Ⅱ），写作 [字段名::是]。",

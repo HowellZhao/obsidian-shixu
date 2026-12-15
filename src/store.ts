@@ -81,6 +81,24 @@ function buildFieldRegexes() {
 }
 buildFieldRegexes();
 
+/** 表情简写：⏫ 表示重要，🔺 表示紧急（可带变体选择符 U+FE0F） */
+export const EMOJI_IMPORTANT = "⏫";
+export const EMOJI_URGENT = "🔺";
+const EMOJI_RE = { important: /\s*\u23EB\uFE0F?/gu, urgent: /\s*\u{1F53A}\uFE0F?/gu };
+let emojiShorthands = false;
+
+/**
+ * 启用后，“重要”“紧急”写为 ⏫ / 🔺，否则写为字段。两种写法读取时始终都能识别，
+ * 因此切换设置后无需重写现有文件。“顺延天数”始终写为字段。
+ */
+export function setEmojiShorthands(on: boolean) {
+  emojiShorthands = on;
+}
+
+export function getEmojiShorthands(): boolean {
+  return emojiShorthands;
+}
+
 /** 设置写入文件时使用的字段名（解析时同时识别内置的中英文字段名） */
 export function setFieldNames(names: FieldNames) {
   fieldNames = { ...names };
@@ -143,6 +161,8 @@ export function parseTaskLine(line: string): TaskNode | null {
   };
   node.important = stripped(fieldRe.important);
   node.urgent = stripped(fieldRe.urgent);
+  if (stripped(EMOJI_RE.important)) node.important = true;
+  if (stripped(EMOJI_RE.urgent)) node.urgent = true;
 
   const pm = fieldRe.postponed.exec(rest);
   if (pm) {
@@ -218,8 +238,8 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.due) s += ` 📅 ${t.due}`;
   if (t.time) s += ` ⏰ ${t.time}`;
   if (t.repeat) s += ` 🔁 ${t.repeat}`;
-  if (t.important) s += ` [${fieldNames.important}::${fieldNames.yes}]`;
-  if (t.urgent) s += ` [${fieldNames.urgent}::${fieldNames.yes}]`;
+  if (t.important) s += emojiShorthands ? ` ${EMOJI_IMPORTANT}` : ` [${fieldNames.important}::${fieldNames.yes}]`;
+  if (t.urgent) s += emojiShorthands ? ` ${EMOJI_URGENT}` : ` [${fieldNames.urgent}::${fieldNames.yes}]`;
   if (t.postponed > 0) s += ` [${fieldNames.postponed}::${t.postponed}]`;
   if (t.completedAt) s += ` ${t.status === "-" ? "❌" : "✅"} ${t.completedAt}`;
   const lines = [s];
@@ -332,6 +352,7 @@ export interface ShixuSettings {
   boardLayout: BoardLayout;
   daySpan: 1 | 3 | 7;
   fieldNames: FieldNames;
+  emojiShorthands: boolean;
   quickAddLanguages: QuickAddLang[];
 }
 
@@ -346,6 +367,7 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
     postponed: tr("defaults.fields.postponed"),
     yes: tr("defaults.fields.yes"),
   },
+  emojiShorthands: false,
   quickAddLanguages: [...QUICK_ADD_LANGS],
   defaultSection: "day",
   hideDone: false,
@@ -771,11 +793,12 @@ export class TaskStore extends Events {
   }
 
   /**
-   * 修改字段名：不重写现有文件，只按新设置重新读取清单。
-   * 文件在插件下次保存该清单时才使用新字段名。
+   * 修改字段名或表情简写设置：不重写现有文件，只按新设置重新读取清单。
+   * 文件在插件下次保存该清单时才使用新写法。
    */
-  async applyFieldNames(next: FieldNames) {
-    setFieldNames(next);
+  async applyFieldFormat(next: { names?: FieldNames; emoji?: boolean }) {
+    if (next.names) setFieldNames(next.names);
+    if (next.emoji !== undefined) setEmojiShorthands(next.emoji);
     await this.load(false);
     this.trigger("update");
   }
