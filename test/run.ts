@@ -97,15 +97,31 @@ assert(tr("view.matchedTasks", { count: 3 }) === "共 3 项", tr("view.matchedTa
 assert(humanRepeat("every 2 weeks") === "每2周" && humanRepeat("every year") === "每年", "中文重复规则");
 
 // ---- 首次启动的默认文件夹（模块加载时语言为英文：node 环境无 localStorage） ----
-import { resolveInitialFolders } from "../src/store";
+import { resolveInitialSettings, setFieldNames, parseTaskLine, serializeTask, LEGACY_FIELD_NAMES } from "../src/store";
 void (async () => {
   const none = async () => false;
-  let r = await resolveInitialFolders({}, none);
+  let r = await resolveInitialSettings({}, none);
   assert(r.folder === "Shixu/Tasks" && r.memoFolder === "Shixu/Memos", `新用户使用当前语言默认文件夹 ${JSON.stringify(r)}`);
-  r = await resolveInitialFolders({}, async (p) => p === "时序/事项");
+  assert(r.fieldNames?.important === "important" && r.fieldNames?.yes === "yes", `新用户使用当前语言字段名 ${JSON.stringify(r.fieldNames)}`);
+  r = await resolveInitialSettings({}, async (p) => p === "时序/事项");
   assert(r.folder === "时序/事项" && r.memoFolder === "Shixu/Memos", `老用户沿用已存在的中文文件夹 ${JSON.stringify(r)}`);
-  r = await resolveInitialFolders({ folder: "Work", memoFolder: "Notes" }, async () => true);
+  assert(r.fieldNames?.important === "重要" && r.fieldNames?.yes === "是", "有旧文件夹的老用户沿用中文字段名");
+  r = await resolveInitialSettings({ folder: "Work", memoFolder: "Notes", fieldNames: { important: "i", urgent: "u", postponed: "p", yes: "y" } }, async () => true);
   assert(!Object.keys(r).length, "已保存的设置保持不变");
-  r = await resolveInitialFolders({ folder: "Work" }, none);
+  r = await resolveInitialSettings({ folder: "Work" }, none);
   assert(!("folder" in r) && r.memoFolder === "Shixu/Memos", "只补全缺失的字段");
+  assert(r.fieldNames?.important === "重要", "已有 data.json 的老用户沿用中文字段名");
 })();
+
+// ---- Markdown 字段名可配置；内置中英文字段名始终可识别 ----
+setFieldNames({ important: "important", urgent: "urgent", postponed: "postponed", yes: "yes" });
+let line = parseTaskLine("- [ ] 写周报 [重要::是] [紧急::是] [顺延::3]")!;
+assert(line.important && line.urgent && line.postponed === 3 && line.title === "写周报", "英文设置下仍识别中文字段");
+assert(serializeTask(line) === "- [ ] 写周报 [important::yes] [urgent::yes] [postponed::3]", serializeTask(line));
+setFieldNames({ important: "prio", urgent: "rush", postponed: "delay", yes: "ja" });
+line = parseTaskLine("- [ ] A [prio:: ja] [urgent::true] [delay::2]")!;
+assert(line.important && line.urgent && line.postponed === 2 && line.title === "A", `自定义字段名 ${JSON.stringify(line)}`);
+assert(serializeTask(line) === "- [ ] A [prio::ja] [rush::ja] [delay::2]", serializeTask(line));
+line = parseTaskLine("- [ ] B [prio::nein]")!;
+assert(!line.important && line.title === "B [prio::nein]", "非“是”值不视为标记");
+setFieldNames(LEGACY_FIELD_NAMES);

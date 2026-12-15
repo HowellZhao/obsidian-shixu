@@ -50,8 +50,51 @@ interface UndoEntry {
   snapshots: { path: string; name: string; content: string }[];
 }
 
-const FIELD_RE = /\[(重要|紧急)::\s*(是|true|yes|1)\]/g;
-const POSTPONE_RE = /\[顺延::\s*(\d+)\]/;
+/** Markdown 行内字段的名称与“是”的写法，如 `[重要::是]` / `[important::yes]` */
+export interface FieldNames {
+  important: string;
+  urgent: string;
+  postponed: string;
+  yes: string;
+}
+
+/** 旧版本固定使用的中文字段名 */
+export const LEGACY_FIELD_NAMES: FieldNames = { important: "重要", urgent: "紧急", postponed: "顺延", yes: "是" };
+/** 内置的中英文字段名：无论当前设置为何，解析时始终识别，避免改名或切换语言后丢失已有标记 */
+const BUILTIN_FIELD_NAMES: FieldNames[] = [LEGACY_FIELD_NAMES, { important: "important", urgent: "urgent", postponed: "postponed", yes: "yes" }];
+const BUILTIN_YES = ["是", "true", "yes", "1"];
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
+
+let fieldNames: FieldNames = { ...LEGACY_FIELD_NAMES };
+let fieldRe = { important: /$^/g, urgent: /$^/g, postponed: /$^/ };
+
+function buildFieldRegexes() {
+  const yes = uniq([fieldNames.yes, ...BUILTIN_YES]).map(escapeRe).join("|");
+  const names = (key: keyof FieldNames) => uniq([fieldNames[key], ...BUILTIN_FIELD_NAMES.map((f) => f[key])]).map(escapeRe).join("|");
+  fieldRe = {
+    important: new RegExp(`\\[(?:${names("important")})::\\s*(?:${yes})\\s*\\]`, "gi"),
+    urgent: new RegExp(`\\[(?:${names("urgent")})::\\s*(?:${yes})\\s*\\]`, "gi"),
+    postponed: new RegExp(`\\[(?:${names("postponed")})::\\s*(\\d+)\\s*\\]`, "i"),
+  };
+}
+buildFieldRegexes();
+
+/** 设置写入文件时使用的字段名（解析时同时识别内置的中英文字段名） */
+export function setFieldNames(names: FieldNames) {
+  fieldNames = { ...names };
+  buildFieldRegexes();
+}
+
+export function getFieldNames(): FieldNames {
+  return { ...fieldNames };
+}
+
+/** 字段名不能为空，且不能包含会破坏 `[名称::值]` 语法的字符 */
+export function isValidFieldName(name: string): boolean {
+  return !!name.trim() && !/[[\]\n\r]|::/.test(name);
+}
 
 let _uidSeq = 1;
 export function nextUid(): string {
@@ -93,17 +136,15 @@ export function parseTaskLine(line: string): TaskNode | null {
   node.status = st === "x" || st === "X" ? "x" : st === "-" ? "-" : " ";
   let rest = m[3];
 
-  FIELD_RE.lastIndex = 0;
-  let fm: RegExpExecArray | null;
-  const fields: Record<string, boolean> = {};
-  while ((fm = FIELD_RE.exec(rest))) {
-    fields[fm[1]] = true;
-  }
-  rest = rest.replace(FIELD_RE, "");
-  node.important = !!fields["重要"];
-  node.urgent = !!fields["紧急"];
+  const stripped = (re: RegExp) => {
+    const before = rest;
+    rest = rest.replace(re, "");
+    return rest !== before;
+  };
+  node.important = stripped(fieldRe.important);
+  node.urgent = stripped(fieldRe.urgent);
 
-  const pm = POSTPONE_RE.exec(rest);
+  const pm = fieldRe.postponed.exec(rest);
   if (pm) {
     node.postponed = Number(pm[1]) || 0;
     rest = rest.replace(pm[0], "");
@@ -177,9 +218,9 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.due) s += ` 📅 ${t.due}`;
   if (t.time) s += ` ⏰ ${t.time}`;
   if (t.repeat) s += ` 🔁 ${t.repeat}`;
-  if (t.important) s += " [重要::是]";
-  if (t.urgent) s += " [紧急::是]";
-  if (t.postponed > 0) s += ` [顺延::${t.postponed}]`;
+  if (t.important) s += ` [${fieldNames.important}::${fieldNames.yes}]`;
+  if (t.urgent) s += ` [${fieldNames.urgent}::${fieldNames.yes}]`;
+  if (t.postponed > 0) s += ` [${fieldNames.postponed}::${t.postponed}]`;
   if (t.completedAt) s += ` ${t.status === "-" ? "❌" : "✅"} ${t.completedAt}`;
   const lines = [s];
   for (const n of t.note) lines.push(`${pad}  > ${n}`);
@@ -290,13 +331,20 @@ export interface ShixuSettings {
   listIcons: Record<string, string>;
   boardLayout: BoardLayout;
   daySpan: 1 | 3 | 7;
+  fieldNames: FieldNames;
 }
 
 export const DEFAULT_LIST_ORDER = ["项目", "事业", "passion项目", "精进", "desert", "free", "投资计划", "家庭生活"];
-/** 默认文件夹按当前界面语言本地化；首次启动时写入设置并保存，之后切换语言不会改变文件夹 */
+/** 默认文件夹与字段名按当前界面语言本地化；首次启动时写入设置并保存，之后切换语言不会改变它们 */
 export const DEFAULT_SETTINGS: ShixuSettings = {
   folder: tr("defaults.taskFolder"),
   memoFolder: tr("defaults.memoFolder"),
+  fieldNames: {
+    important: tr("defaults.fields.important"),
+    urgent: tr("defaults.fields.urgent"),
+    postponed: tr("defaults.fields.postponed"),
+    yes: tr("defaults.fields.yes"),
+  },
   defaultSection: "day",
   hideDone: false,
   hideDoneByView: { tasks: true, plan: true, month: false },
@@ -376,20 +424,37 @@ const FAKE_REPEAT_NAMES = new Set(["每天", "工作日", "每个工作日", "�
 /** 旧版本固定使用的中文默认文件夹：从未保存过设置、但库中已有这些文件夹的老用户继续沿用 */
 export const LEGACY_DEFAULT_FOLDERS = { folder: "时序/事项", memoFolder: "时序/备忘录" } as const;
 
-type FolderSettings = Pick<ShixuSettings, "folder" | "memoFolder">;
+type InitialSettings = Pick<ShixuSettings, "folder" | "memoFolder" | "fieldNames">;
 
 /**
- * 为尚未保存的文件夹设置确定初始值：库中已有旧版中文默认文件夹则沿用，否则使用当前语言的默认文件夹。
- * 返回需要补全的字段（已保存的字段不返回）。
+ * 为尚未保存的设置确定初始值（首次启动时调用，结果随即保存）：
+ * - 文件夹：库中已有旧版中文默认文件夹则沿用，否则使用当前语言的默认文件夹
+ * - 字段名：已有旧版数据（data.json 或旧文件夹）则沿用中文字段名，否则使用当前语言的字段名
+ * 返回需要补全的字段（已完整保存的字段不返回）。
  */
-export async function resolveInitialFolders(
+export async function resolveInitialSettings(
   saved: Partial<ShixuSettings>,
   exists: (path: string) => Promise<boolean>
-): Promise<Partial<FolderSettings>> {
-  const out: Partial<FolderSettings> = {};
+): Promise<Partial<InitialSettings>> {
+  const out: Partial<InitialSettings> = {};
+  let legacyFolderFound = false;
   for (const key of ["folder", "memoFolder"] as const) {
+    const legacy = await exists(LEGACY_DEFAULT_FOLDERS[key]);
+    legacyFolderFound = legacyFolderFound || legacy;
     if (saved[key]) continue;
-    out[key] = (await exists(LEGACY_DEFAULT_FOLDERS[key])) ? LEGACY_DEFAULT_FOLDERS[key] : DEFAULT_SETTINGS[key];
+    out[key] = legacy ? LEGACY_DEFAULT_FOLDERS[key] : DEFAULT_SETTINGS[key];
+  }
+  const savedNames: Partial<FieldNames> = saved.fieldNames || {};
+  const complete = (["important", "urgent", "postponed", "yes"] as const).every((k) => savedNames[k] && isValidFieldName(savedNames[k]));
+  if (!complete) {
+    const existingInstall = Object.keys(saved).length > 0 || legacyFolderFound;
+    const base = existingInstall ? LEGACY_FIELD_NAMES : DEFAULT_SETTINGS.fieldNames;
+    const merged = { ...base };
+    for (const k of Object.keys(base) as (keyof FieldNames)[]) {
+      const v = savedNames[k];
+      if (v && isValidFieldName(v)) merged[k] = v;
+    }
+    out.fieldNames = merged;
   }
   return out;
 }
@@ -693,6 +758,16 @@ export class TaskStore extends Events {
       if (t) return { list: l, task: t };
     }
     return null;
+  }
+
+  /**
+   * 修改字段名：不重写现有文件，只按新设置重新读取清单。
+   * 文件在插件下次保存该清单时才使用新字段名。
+   */
+  async applyFieldNames(next: FieldNames) {
+    setFieldNames(next);
+    await this.load(false);
+    this.trigger("update");
   }
 
   private async persist(list: ListInfo, emit = true) {

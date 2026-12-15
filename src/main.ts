@@ -1,8 +1,18 @@
 import { App, Notice, Plugin, PluginSettingTab, Setting, TAbstractFile, WorkspaceLeaf } from "obsidian";
-import { tr } from "./i18n";
+import { resources, tr } from "./i18n";
 import { AddTaskModal } from "./modals";
 import { buildDailyMarkdownReport } from "./stats";
-import { DEFAULT_SETTINGS, ShixuSettings, SortMode, TaskStore, resolveInitialFolders } from "./store";
+import {
+  DEFAULT_SETTINGS,
+  FieldNames,
+  ShixuSettings,
+  SortMode,
+  TaskStore,
+  getFieldNames,
+  isValidFieldName,
+  resolveInitialSettings,
+  setFieldNames,
+} from "./store";
 import { Section, ShixuView, VIEW_TYPE_SHIXU } from "./view";
 
 export default class ShixuPlugin extends Plugin {
@@ -26,12 +36,15 @@ export default class ShixuPlugin extends Plugin {
     this.settings.listColors = Object.assign({}, loaded.listColors || {});
     this.settings.listIcons = Object.assign({}, loaded.listIcons || {});
 
-    // 首次启动：按此时的界面语言确定默认文件夹并立即保存，之后切换 Obsidian 语言也不会改变文件夹
-    const initialFolders = await resolveInitialFolders(loaded, (p) => this.app.vault.adapter.exists(p));
-    if (Object.keys(initialFolders).length) {
-      Object.assign(this.settings, initialFolders);
+    this.settings.fieldNames = Object.assign({}, loaded.fieldNames || DEFAULT_SETTINGS.fieldNames);
+
+    // 首次启动：按此时的界面语言确定默认文件夹与字段名并立即保存，之后切换 Obsidian 语言也不会改变它们
+    const initial = await resolveInitialSettings(loaded, (p) => this.app.vault.adapter.exists(p));
+    if (Object.keys(initial).length) {
+      Object.assign(this.settings, initial);
       await this.saveSettings();
     }
+    setFieldNames(this.settings.fieldNames);
 
     this.store = new TaskStore(this.app, () => this.settings);
     this.store.saveSettings = () => this.saveSettings();
@@ -226,6 +239,8 @@ class ShixuSettingTab extends PluginSettingTab {
         });
       });
 
+    this.displayFieldSettings(containerEl);
+
     new Setting(containerEl).setName(tr("settings.helpQuickSyntax")).setHeading();
     const help = containerEl.createDiv("sx-help-box");
 
@@ -236,5 +251,49 @@ class ShixuSettingTab extends PluginSettingTab {
     };
 
     for (const sec of tr("help.sections", { returnObjects: true })) addSection(sec.title, sec.items);
+  }
+
+  /** Markdown 行内字段名设置：离开输入框（change 事件）时才提交，并重写受影响的清单文件 */
+  private displayFieldSettings(containerEl: HTMLElement) {
+    new Setting(containerEl).setName(tr("settings.fieldsHeading")).setDesc(tr("settings.fieldsDesc")).setHeading();
+
+    const rows: { key: keyof FieldNames; name: string; desc: string }[] = [
+      { key: "important", name: tr("settings.fieldImportant"), desc: tr("settings.fieldImportantDesc") },
+      { key: "urgent", name: tr("settings.fieldUrgent"), desc: tr("settings.fieldUrgentDesc") },
+      { key: "postponed", name: tr("settings.fieldPostponed"), desc: tr("settings.fieldPostponedDesc") },
+      { key: "yes", name: tr("settings.fieldYes"), desc: tr("settings.fieldYesDesc") },
+    ];
+    for (const row of rows) {
+      const defaults = tr("settings.fieldDefaults", {
+        en: resources.en.translation.defaults.fields[row.key],
+        zh: resources.zh.translation.defaults.fields[row.key],
+      });
+      new Setting(containerEl).setName(row.name).setDesc(`${row.desc} ${defaults}`).addText((text) => {
+        text.setPlaceholder(DEFAULT_SETTINGS.fieldNames[row.key]).setValue(this.plugin.settings.fieldNames[row.key]);
+        text.inputEl.addEventListener("change", () => {
+          void this.commitFieldName(row.key, text.inputEl);
+        });
+      });
+    }
+  }
+
+  private async commitFieldName(key: keyof FieldNames, input: HTMLInputElement) {
+    const current = getFieldNames();
+    const value = input.value.trim() || DEFAULT_SETTINGS.fieldNames[key];
+    if (value === current[key]) {
+      input.value = value;
+      return;
+    }
+    const next: FieldNames = { ...current, [key]: value };
+    const names = [next.important, next.urgent, next.postponed].map((n) => n.toLowerCase());
+    if (!isValidFieldName(value) || new Set(names).size !== names.length) {
+      new Notice(tr("settings.fieldInvalid"));
+      input.value = current[key];
+      return;
+    }
+    input.value = value;
+    this.plugin.settings.fieldNames = next;
+    await this.plugin.saveSettings();
+    await this.plugin.store.applyFieldNames(next);
   }
 }

@@ -128,6 +128,12 @@
     "yesterday": "昨天"
   },
   "defaults": {
+    "fields": {
+      "important": "重要",
+      "postponed": "顺延",
+      "urgent": "紧急",
+      "yes": "是"
+    },
     "memoFolder": "时序/备忘录",
     "taskFolder": "时序/事项"
   },
@@ -215,6 +221,18 @@
     "defaultSortOrder": "默认排序方式",
     "defaultView": "默认打开页面",
     "defaultViewDesc": "每次打开插件时默认显示的视图（推荐「我的一天」）",
+    "fieldDefaults": "默认值：{{en}}（英文）、{{zh}}（中文）。",
+    "fieldImportant": "“重要”字段名",
+    "fieldImportantDesc": "标记事项为重要（四象限 Ⅰ、Ⅱ），写作 [字段名::是]。",
+    "fieldInvalid": "字段名不能为空、不能互相重复，且不能包含 [、] 或 ::",
+    "fieldPostponed": "“顺延天数”字段名",
+    "fieldPostponedDesc": "过期事项已被自动顺延的天数，写作 [字段名::3]。",
+    "fieldUrgent": "“紧急”字段名",
+    "fieldUrgentDesc": "标记事项为紧急（四象限 Ⅰ、Ⅲ），写作 [字段名::是]。",
+    "fieldYes": "“是”的写法",
+    "fieldYesDesc": "“重要”“紧急”字段写入的值，如 [重要::是]。读取时始终识别 true、yes、1 与“是”。",
+    "fieldsDesc": "写入任务行的行内字段名，如 [重要::是]。修改字段名不会重写现有文件：清单在插件下次保存时才使用新字段名。读取时识别此处设置的字段名以及内置的中英文字段名，因此仍使用旧的自定义字段名的行将不再被识别为已标记。",
+    "fieldsHeading": "Markdown 字段",
     "general": "基础设置",
     "helpQuickSyntax": "使用帮助与快捷语法",
     "memoFolder": "备忘录文件夹",

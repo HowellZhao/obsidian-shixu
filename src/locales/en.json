@@ -128,6 +128,12 @@
     "yesterday": "Yesterday"
   },
   "defaults": {
+    "fields": {
+      "important": "important",
+      "postponed": "postponed",
+      "urgent": "urgent",
+      "yes": "yes"
+    },
     "memoFolder": "Shixu/Memos",
     "taskFolder": "Shixu/Tasks"
   },
@@ -215,6 +221,18 @@
     "defaultSortOrder": "Default sort order",
     "defaultView": "Default view",
     "defaultViewDesc": "The view shown when the plugin opens (\"My day\" recommended)",
+    "fieldDefaults": "Default: {{en}} (English), {{zh}} (Chinese).",
+    "fieldImportant": "Important field",
+    "fieldImportantDesc": "Marks a task as important (matrix quadrants Ⅰ and Ⅱ). Written as [name::yes].",
+    "fieldInvalid": "Field names must not be empty, must differ from each other and must not contain [, ] or ::",
+    "fieldPostponed": "Postponed days field",
+    "fieldPostponedDesc": "How many days an overdue task has been auto-postponed. Written as [name::3].",
+    "fieldUrgent": "Urgent field",
+    "fieldUrgentDesc": "Marks a task as urgent (matrix quadrants Ⅰ and Ⅲ). Written as [name::yes].",
+    "fieldYes": "Value for yes",
+    "fieldYesDesc": "Value written for the important and urgent fields, e.g. [important::yes]. true, yes, 1 and 是 are always recognized when reading.",
+    "fieldsDesc": "Names of the inline fields written into task lines, e.g. [important::yes]. Changing a name does not rewrite existing files: a list is written with the new name only when the plugin next saves it. When reading, the names configured here and the built-in English and Chinese names are recognized, so lines that still use a previous custom name lose their flag.",
+    "fieldsHeading": "Markdown fields",
     "general": "General",
     "helpQuickSyntax": "Help & quick syntax",
     "memoFolder": "Memo folder",
