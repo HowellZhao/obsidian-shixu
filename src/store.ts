@@ -337,6 +337,16 @@ export function getFolder(vault: Vault, folder: string): TFolder | null {
   return f instanceof TFolder ? f : null;
 }
 
+/** 清单文件中的一级标题：清单名的最后一段（不含子文件夹路径） */
+function listTitle(name: string): string {
+  return name.slice(name.lastIndexOf("/") + 1);
+}
+
+interface ListFile {
+  file: TFile;
+  name: string;
+}
+
 export interface ShixuSettings {
   folder: string;
   memoFolder: string;
@@ -536,7 +546,7 @@ export class TaskStore extends Events {
 
   private formatListFile(list: ListInfo): string {
     const pre = list.preamble ? list.preamble.trimEnd() + "\n\n" : "";
-    return `${list.frontmatter}# ${list.name}\n\n${pre}` + serializeTasks(list.tasks);
+    return `${list.frontmatter}# ${listTitle(list.name)}\n\n${pre}` + serializeTasks(list.tasks);
   }
 
   private pushUndo(label: string, lists: ListInfo[]) {
@@ -607,20 +617,53 @@ export class TaskStore extends Events {
     this.trigger("update");
   }
 
-  private sortLists(files: TFile[]): TFile[] {
+  private sortLists(entries: ListFile[]): ListFile[] {
     const order = this.getSettings().listOrder || [];
     const idx = (n: string) => {
       const i = order.indexOf(n);
       return i < 0 ? 1000 : i;
     };
-    return [...files].sort((a, b) => idx(a.basename) - idx(b.basename) || a.basename.localeCompare(b.basename, "zh"));
+    return [...entries].sort((a, b) => idx(a.name) - idx(b.name) || a.name.localeCompare(b.name, "zh"));
+  }
+
+  /**
+   * 清单文件：清单目录下的 Markdown 文件；开启递归时包括所有子文件夹（但跳过嵌套在其中的备忘录目录）。
+   * 清单名取相对清单目录的路径（不含 .md），子文件夹中的清单名因此带有路径，如「工作/项目」。
+   */
+  private listFiles(): ListFile[] {
+    const folder = this.folder;
+    const memo = this.memoFolder;
+    const skipMemo = memo !== folder && isInFolder(memo, folder);
+    const files = this.app.vault.getMarkdownFiles().filter((f) => {
+      return isInFolder(f.path, folder) && !(skipMemo && isInFolder(f.path, memo));
+    });
+    const prefix = isRootFolder(folder) ? "" : folder + "/";
+    return files.map((file) => ({ file, name: file.path.slice(prefix.length).replace(/\.md$/i, "") }));
+  }
+
+  /**
+   * 把用户输入的清单名整理为合法的清单名及其文件路径。
+   * 开启递归时可用「/」指定子文件夹（如「工作/项目」），否则「/」与其他非法字符一样替换为「_」。
+   */
+  private listTarget(input: string): { name: string; path: string } | null {
+    const clean = (seg: string) => seg.trim().replace(/[\\/:*?"<>|]/g, "_");
+    const segments = input.split("/").map(clean).filter((seg) => seg && seg !== "." && seg !== "..")
+    if (!segments.length) return null;
+    const name = segments.join("/");
+    return { name, path: normalizePath(`${this.folder}/${name}.md`) };
+  }
+
+  /** 备忘录文件：备忘录目录下（任意深度）的 Markdown 文件，跳过嵌套在其中的清单目录 */
+  memoFiles(): TFile[] {
+    const memo = this.memoFolder;
+    const tasks = this.folder;
+    const skipTasks = tasks !== memo && isInFolder(tasks, memo);
+    return this.app.vault.getMarkdownFiles().filter((f) => isInFolder(f.path, memo) && !(skipTasks && isInFolder(f.path, tasks)));
   }
 
   async moveList(name: string, delta: number) {
     const s = this.getSettings();
-    const names = this.sortLists(
-      this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder)
-    ).map((f) => f.basename);
+    const names = this.sortLists(this.listFiles()).map((e) => e.name);
     const orig = names.indexOf(name);
     if (orig < 0) return;
     const target = Math.max(0, Math.min(names.length - 1, orig + delta));
@@ -636,9 +679,7 @@ export class TaskStore extends Events {
   async reorderList(fromName: string, toName: string) {
     if (fromName === toName) return;
     const s = this.getSettings();
-    const names = this.sortLists(
-      this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder)
-    ).map((f) => f.basename);
+    const names = this.sortLists(this.listFiles()).map((e) => e.name);
     const fromIdx = names.indexOf(fromName);
     const toIdx = names.indexOf(toName);
     if (fromIdx < 0 || toIdx < 0) return;
@@ -660,18 +701,22 @@ export class TaskStore extends Events {
     return isRootFolder(path) ? ROOT_FOLDER : path;
   }
 
-  /** 新建文件；所在文件夹（如清单目录）不存在时先创建，使目录只在真正写入内容时才出现 */
-  private async createFile(path: string, content: string): Promise<TFile> {
+  /** 文件所在的文件夹（如清单目录）不存在时先创建，使目录只在真正写入内容时才出现 */
+  private async ensureParentFolder(path: string) {
     const slash = path.lastIndexOf("/");
     const dir = slash < 0 ? "" : path.slice(0, slash);
     if (dir && !this.app.vault.getAbstractFileByPath(dir)) {
       await this.app.vault.createFolder(dir).catch(() => {});
     }
+  }
+
+  private async createFile(path: string, content: string): Promise<TFile> {
+    await this.ensureParentFolder(path);
     return this.app.vault.create(path, content);
   }
 
   async load(runAutoPostpone = true) {
-    const files = this.sortLists(this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder));
+    const files = this.sortLists(this.listFiles());
     const oldIdBySig = new Map<string, string>();
     for (const l of this.lists) {
       walkTasks(l.tasks, (t) => {
@@ -681,7 +726,7 @@ export class TaskStore extends Events {
     }
 
     const lists: ListInfo[] = [];
-    for (const f of files) {
+    for (const { file: f, name } of files) {
       let text = "";
       try {
         text = await this.app.vault.read(f);
@@ -696,14 +741,14 @@ export class TaskStore extends Events {
       const preamble = firstTaskIdx > 0 ? bodyLines.slice(0, firstTaskIdx).join("\n").trim() : firstTaskIdx < 0 ? body.trim() : "";
       const tasks = parseMarkdown(firstTaskIdx >= 0 ? bodyLines.slice(firstTaskIdx).join("\n") : "");
       walkTasks(tasks, (t) => {
-        const sig = `${f.basename}|${t.title}|${t.due || ""}|${t.status}`;
+        const sig = `${name}|${t.title}|${t.due || ""}|${t.status}`;
         const prev = oldIdBySig.get(sig);
         if (prev) {
           t.id = prev;
           oldIdBySig.delete(sig);
         }
       });
-      lists.push({ name: f.basename, path: f.path, frontmatter, preamble, tasks });
+      lists.push({ name, path: f.path, frontmatter, preamble, tasks });
     }
     if (lists.length === 0) {
       // 还没有任何清单：提供一个尚未写入磁盘的「收件箱」，添加第一条任务时才创建文件（及清单目录）
@@ -810,12 +855,12 @@ export class TaskStore extends Events {
   }
 
   async addList(name: string): Promise<boolean> {
-    const safe = name.trim().replace(/[\\/:*?"<>|]/g, "_");
-    if (!safe) return false;
-    const path = normalizePath(`${this.folder}/${safe}.md`);
+    const target = this.listTarget(name);
+    if (!target) return false;
+    const { name: safe, path } = target;
     if (this.app.vault.getAbstractFileByPath(path)) return false;
     this.markSelfWrite(path);
-    await this.createFile(path, `# ${safe}\n\n`);
+    await this.createFile(path, `# ${listTitle(safe)}\n\n`);
     this.colorOf(safe);
     const s = this.getSettings();
     s.listOrder = [...(s.listOrder || []).filter((n) => n !== safe), safe];
@@ -844,14 +889,14 @@ export class TaskStore extends Events {
   }
 
   async renameList(oldName: string, newName: string): Promise<boolean> {
-    const safe = newName.trim().replace(/[\\/:*?"<>|]/g, "_");
-    if (!safe || safe === oldName) return false;
+    const target = this.listTarget(newName);
+    if (!target || target.name === oldName) return false;
+    const { name: safe, path: targetPath } = target;
     const list = this.list(oldName);
     if (!list) return false;
-    const targetPath = normalizePath(`${this.folder}/${safe}.md`);
-    if (this.app.vault.getAbstractFileByPath(targetPath)) return false;
     const file = this.app.vault.getAbstractFileByPath(list.path);
     if (!file) return false;
+    if (this.app.vault.getAbstractFileByPath(targetPath)) return false;
     const s = this.getSettings();
     if (s.listColors?.[oldName]) {
       s.listColors[safe] = s.listColors[oldName];
@@ -865,11 +910,12 @@ export class TaskStore extends Events {
     await this.saveSettings();
     this.markSelfWrite(list.path);
     this.markSelfWrite(targetPath);
+    await this.ensureParentFolder(targetPath);
     await this.app.fileManager.renameFile(file, targetPath);
     const f = this.app.vault.getAbstractFileByPath(targetPath);
     if (f instanceof TFile) {
       const content = await this.app.vault.read(f);
-      await this.app.vault.modify(f, content.replace(/^#.*$/m, `# ${safe}`));
+      await this.app.vault.modify(f, content.replace(/^#.*$/m, `# ${listTitle(safe)}`));
     }
     await this.load(false);
     this.trigger("update");

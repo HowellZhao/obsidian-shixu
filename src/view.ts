@@ -4,7 +4,7 @@ import { WEEKDAYS, addDays, canonicalRepeat, diffDays, fmtDate, fmtMonth, fmtMon
 import { lang, tr } from "./i18n";
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, isImeEvent, renderSmartPreview } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
-import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, getFolder, isInFolder, isRootFolder, smartSort, taskCoversDate } from "./store";
+import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, getFolder, isRootFolder, smartSort, taskCoversDate } from "./store";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
 
@@ -851,7 +851,7 @@ export class ShixuView extends ItemView {
       return n;
     }
     if (key === "memo") {
-      return this.app.vault.getMarkdownFiles().filter((f) => isInFolder(f.path, this.store.memoFolder)).length;
+      return this.store.memoFiles().length;
     }
     return null;
   }
@@ -2238,7 +2238,7 @@ export class ShixuView extends ItemView {
     const names = new Set<string>();
     if (rootFolder) {
       for (const ch of rootFolder.children) {
-        if (ch instanceof TFolder) names.add(ch.name);
+        if (ch instanceof TFolder && ch.path !== this.store.folder) names.add(ch.name);
       }
     }
     return [...names];
@@ -2248,7 +2248,7 @@ export class ShixuView extends ItemView {
     const token = ++this.memoRenderToken;
     board.empty();
     const folder = this.store.memoFolder;
-    const files = this.app.vault.getMarkdownFiles().filter((f) => isInFolder(f.path, folder));
+    const files = this.store.memoFiles();
     const catSet = new Set<string>([...files.map((f) => this.memoCategory(f)), ...this.getMemoSubfolders()]);
     const categories = [...catSet].sort((a, b) => (a === UNCATEGORIZED ? 1 : b === UNCATEGORIZED ? -1 : a.localeCompare(b, "zh")));
 
