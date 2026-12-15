@@ -14,6 +14,7 @@ import {
   resolveInitialSettings,
   setFieldNames,
 } from "./store";
+import { FolderSuggest } from "./suggest";
 import { Section, ShixuView, VIEW_TYPE_SHIXU } from "./view";
 
 export default class ShixuPlugin extends Plugin {
@@ -188,7 +189,8 @@ class ShixuSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName(tr("settings.taskFolder"))
       .setDesc(tr("settings.taskFolderDesc"))
-      .addText((t) =>
+      .addSearch((t) => {
+        new FolderSuggest(this.app, t.inputEl);
         t.setPlaceholder(DEFAULT_SETTINGS.folder).setValue(this.plugin.settings.folder).onChange((v) => {
           this.plugin.settings.folder = v.trim() || DEFAULT_SETTINGS.folder;
           void (async () => {
@@ -196,21 +198,22 @@ class ShixuSettingTab extends PluginSettingTab {
             await this.plugin.store.load();
             this.plugin.store.trigger("update");
           })();
-        })
-      );
+        });
+      });
 
     new Setting(containerEl)
       .setName(tr("settings.memoFolder"))
       .setDesc(tr("settings.memoFolderDesc"))
-      .addText((t) =>
+      .addSearch((t) => {
+        new FolderSuggest(this.app, t.inputEl);
         t.setPlaceholder(DEFAULT_SETTINGS.memoFolder).setValue(this.plugin.settings.memoFolder).onChange((v) => {
           this.plugin.settings.memoFolder = v.trim() || DEFAULT_SETTINGS.memoFolder;
           void (async () => {
             await this.plugin.saveSettings();
             this.plugin.store.trigger("update");
           })();
-        })
-      );
+        });
+      });
 
     new Setting(containerEl)
       .setName(tr("settings.defaultSortOrder"))
