@@ -143,7 +143,7 @@
         "title": "1. 新建事项与自然语言语法",
         "items": [
           "点击任意视图表头或卡片右侧「＋」按钮（或按快捷键 N），即可打开「新建事项」弹窗，一站式设置日期、时间、四象限、清单、重复、标签与备注",
-          "弹窗标题栏同时支持自然语言解析：如「明天下午3点 提交方案 #项目 重要」「每天早上8点 吃药」"
+          "弹窗标题栏同时支持自然语言解析：如「明天下午3点 提交方案 #项目 重要」「每天早上8点 吃药」；可在下方「快捷输入解析」中选择识别的语言"
         ]
       },
       {
@@ -237,6 +237,21 @@
     "helpQuickSyntax": "使用帮助与快捷语法",
     "memoFolder": "备忘录文件夹",
     "memoFolderDesc": "存放备忘录 Markdown 的目录，子文件夹即分类",
+    "quickAddDesc": "新建事项时识别哪些语言的关键词，如“明天下午3点 提交方案 重要”。#标签、15:30 等时间以及 12/9、2026-12-09 等日期始终可识别。",
+    "quickAddExampleSuffix": "（如 {{examples}}）",
+    "quickAddGroup": {
+      "dates": "日期",
+      "priority": "优先级",
+      "repeat": "重复",
+      "times": "时间与日期",
+      "weekdays": "星期"
+    },
+    "quickAddHeading": "快捷输入解析",
+    "quickAddLang": {
+      "en": "英文 (English)",
+      "zh": "中文"
+    },
+    "quickAddLine": "{{label}}：{{items}}",
     "sortOrderDesc": "重要优先：先重要紧急后到期日；时间优先：先到期日后重要紧急；手动排序：按拖拽顺序排列",
     "taskFolder": "事项文件夹",
     "taskFolderDesc": "存放清单 Markdown 的目录，每个清单对应一个 .md 文件"

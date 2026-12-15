@@ -143,7 +143,7 @@
         "title": "1. New tasks and quick syntax",
         "items": [
           "Click the \"+\" button in any view header or card (or press N) to open the \"New task\" dialog and set date, time, priority, list, repeat, tags and note in one place",
-          "The title field also understands #tags, dates like 12/9 or 2026-12-09, and times like 15:30 (date, time, repeat and priority keywords are recognized in Chinese, e.g. 「明天下午3点 提交方案 #项目 重要」)"
+          "The title field also understands #tags, dates (tomorrow, next friday, 12/9, 2026-12-09), times (15:30, 3pm), repeats (daily, every 2 weeks) and priority (important, urgent), e.g. \"tomorrow 3pm Submit proposal #project important\". Choose the recognized languages under \"Quick add parsing\" below."
         ]
       },
       {
@@ -237,6 +237,21 @@
     "helpQuickSyntax": "Help & quick syntax",
     "memoFolder": "Memo folder",
     "memoFolderDesc": "Folder for memo Markdown files; subfolders are categories",
+    "quickAddDesc": "Languages whose keywords are recognized when typing a new task, e.g. \"tomorrow 3pm Report important\". #tags, times like 15:30 and dates like 12/9 or 2026-12-09 always work.",
+    "quickAddExampleSuffix": " (e.g. {{examples}})",
+    "quickAddGroup": {
+      "dates": "Dates",
+      "priority": "Priority",
+      "repeat": "Repeat",
+      "times": "Times & dates",
+      "weekdays": "Weekdays"
+    },
+    "quickAddHeading": "Quick add parsing",
+    "quickAddLang": {
+      "en": "English",
+      "zh": "Chinese (中文)"
+    },
+    "quickAddLine": "{{label}}: {{items}}",
     "sortOrderDesc": "Priority first: importance/urgency, then due date. Date first: due date, then importance/urgency. Manual: drag-and-drop order.",
     "taskFolder": "Task folder",
     "taskFolderDesc": "Folder for list Markdown files; each list is one .md file"

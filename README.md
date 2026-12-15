@@ -150,7 +150,7 @@ color: "#2563eb"
 
 ### 🌐 Interface Language
 
-The interface follows Obsidian's language setting: it is shown in Chinese when Obsidian is set to Chinese (简体中文 / 繁體中文), and in English for every other language. Restart Obsidian after changing its language. Smart-input keywords for dates, times, repeats and priority (e.g. `明天下午3点`, `每周`, `重要`) are recognized in Chinese in either language; `#tags`, `12/9`, `2026-12-09` and `15:30` work everywhere.
+The interface follows Obsidian's language setting: it is shown in Chinese when Obsidian is set to Chinese (简体中文 / 繁體中文), and in English for every other language. Restart Obsidian after changing its language. Under **Settings → Quick add parsing** you choose which languages' quick-add keywords are recognized: Chinese (`明天`, `下周五`, `每2周`, `重要`, `下午3点半`, `12月9日`), English (`tomorrow`, `next friday`, `every 2 weeks`, `important`, `3pm`), or both. Each option lists the keywords it recognizes. Both languages are enabled by default. `#tags`, times such as `15:30` and dates such as `12/9` and `2026-12-09` always work.
 
 Translations are managed with [i18next](https://www.i18next.com/) and live in `src/locales/en.json` and `src/locales/zh.json`; translation keys are type-checked against `en.json` at build time.
 

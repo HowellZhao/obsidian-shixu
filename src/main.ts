@@ -1,4 +1,5 @@
 import { App, Notice, Plugin, PluginSettingTab, Setting, TAbstractFile, WorkspaceLeaf } from "obsidian";
+import { KEYWORD_GROUPS, KeywordKey, QUICK_ADD_EXAMPLES, QUICK_ADD_KEYWORDS, QUICK_ADD_LANGS, QuickAddLang, setQuickAddLanguages } from "./dates";
 import { resources, tr } from "./i18n";
 import { AddTaskModal } from "./modals";
 import { buildDailyMarkdownReport } from "./stats";
@@ -37,6 +38,7 @@ export default class ShixuPlugin extends Plugin {
     this.settings.listIcons = Object.assign({}, loaded.listIcons || {});
 
     this.settings.fieldNames = Object.assign({}, loaded.fieldNames || DEFAULT_SETTINGS.fieldNames);
+    this.settings.quickAddLanguages = [...(loaded.quickAddLanguages || DEFAULT_SETTINGS.quickAddLanguages)];
 
     // 首次启动：按此时的界面语言确定默认文件夹与字段名并立即保存，之后切换 Obsidian 语言也不会改变它们
     const initial = await resolveInitialSettings(loaded, (p) => this.app.vault.adapter.exists(p));
@@ -45,6 +47,7 @@ export default class ShixuPlugin extends Plugin {
       await this.saveSettings();
     }
     setFieldNames(this.settings.fieldNames);
+    setQuickAddLanguages(this.settings.quickAddLanguages);
 
     this.store = new TaskStore(this.app, () => this.settings);
     this.store.saveSettings = () => this.saveSettings();
@@ -240,6 +243,7 @@ class ShixuSettingTab extends PluginSettingTab {
       });
 
     this.displayFieldSettings(containerEl);
+    this.displayKeywordSettings(containerEl);
 
     new Setting(containerEl).setName(tr("settings.helpQuickSyntax")).setHeading();
     const help = containerEl.createDiv("sx-help-box");
@@ -296,4 +300,47 @@ class ShixuSettingTab extends PluginSettingTab {
     await this.plugin.saveSettings();
     await this.plugin.store.applyFieldNames(next);
   }
+
+  /** 快捷输入解析语言：每种语言一个开关，说明中列出该语言识别的关键词与写法 */
+  private displayKeywordSettings(containerEl: HTMLElement) {
+    new Setting(containerEl).setName(tr("settings.quickAddHeading")).setDesc(tr("settings.quickAddDesc")).setHeading();
+
+    for (const l of QUICK_ADD_LANGS) {
+      new Setting(containerEl)
+        .setName(tr(`settings.quickAddLang.${l}`))
+        .setDesc(this.quickAddLanguageDesc(l))
+        .addToggle((toggle) => {
+          toggle.setValue(this.plugin.settings.quickAddLanguages.includes(l));
+          toggle.onChange((on) => {
+            const set = new Set(this.plugin.settings.quickAddLanguages);
+            if (on) set.add(l);
+            else set.delete(l);
+            this.plugin.settings.quickAddLanguages = QUICK_ADD_LANGS.filter((x) => set.has(x));
+            setQuickAddLanguages(this.plugin.settings.quickAddLanguages);
+            void this.plugin.saveSettings();
+          });
+        });
+    }
+  }
+
+  /** 由内置关键词表生成说明，保证与实际识别的关键词一致 */
+  private quickAddLanguageDesc(l: QuickAddLang): DocumentFragment {
+    const kw = QUICK_ADD_KEYWORDS[l];
+    const sep = tr("common.listSeparator");
+    // “下/本/每”与单位词只作为组合写法的一部分，以示例形式展示
+    const structural = new Set<KeywordKey>(["next", "this", "every", "unitDay", "unitWeek", "unitMonth", "unitYear"]);
+    const lines = KEYWORD_GROUPS.map(({ group, keys }) => {
+      const words = keys.filter((k) => !structural.has(k)).flatMap((k) => kw[k]);
+      const examples = group === "weekdays" || group === "repeat" ? QUICK_ADD_EXAMPLES[l][group] : [];
+      return tr("settings.quickAddLine", {
+        label: tr(`settings.quickAddGroup.${group}`),
+        items: words.join(sep) + (examples.length ? tr("settings.quickAddExampleSuffix", { examples: examples.join(sep) }) : ""),
+      });
+    });
+    lines.push(tr("settings.quickAddLine", { label: tr("settings.quickAddGroup.times"), items: QUICK_ADD_EXAMPLES[l].times.join(sep) }));
+    return createFragment((frag) => {
+      for (const line of lines) frag.createDiv({ text: line });
+    });
+  }
+
 }

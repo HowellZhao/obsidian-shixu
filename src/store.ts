@@ -1,6 +1,6 @@
 // 数据层：Markdown ↔ 任务树，稳定运行时 UID、YAML Frontmatter 无损保留、#标签、清单图标与主题色、手动拖拽排序、批量操作与撤销栈
 import { App, Events, TFile, normalizePath } from "obsidian";
-import { diffDays, nextOccurrence, overdueDays, parseSmartInput, today } from "./dates";
+import { QUICK_ADD_LANGS, QuickAddLang, diffDays, nextOccurrence, overdueDays, parseSmartInput, today } from "./dates";
 import { tr } from "./i18n";
 
 export type TaskStatus = " " | "x" | "-";
@@ -332,10 +332,11 @@ export interface ShixuSettings {
   boardLayout: BoardLayout;
   daySpan: 1 | 3 | 7;
   fieldNames: FieldNames;
+  quickAddLanguages: QuickAddLang[];
 }
 
 export const DEFAULT_LIST_ORDER = ["项目", "事业", "passion项目", "精进", "desert", "free", "投资计划", "家庭生活"];
-/** 默认文件夹与字段名按当前界面语言本地化；首次启动时写入设置并保存，之后切换语言不会改变它们 */
+/** 默认文件夹、字段名与快捷输入解析语言按当前界面语言本地化；首次启动时写入设置并保存，之后切换语言不会改变它们 */
 export const DEFAULT_SETTINGS: ShixuSettings = {
   folder: tr("defaults.taskFolder"),
   memoFolder: tr("defaults.memoFolder"),
@@ -345,6 +346,7 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
     postponed: tr("defaults.fields.postponed"),
     yes: tr("defaults.fields.yes"),
   },
+  quickAddLanguages: [...QUICK_ADD_LANGS],
   defaultSection: "day",
   hideDone: false,
   hideDoneByView: { tasks: true, plan: true, month: false },
@@ -424,12 +426,13 @@ const FAKE_REPEAT_NAMES = new Set(["每天", "工作日", "每个工作日", "�
 /** 旧版本固定使用的中文默认文件夹：从未保存过设置、但库中已有这些文件夹的老用户继续沿用 */
 export const LEGACY_DEFAULT_FOLDERS = { folder: "时序/事项", memoFolder: "时序/备忘录" } as const;
 
-type InitialSettings = Pick<ShixuSettings, "folder" | "memoFolder" | "fieldNames">;
+type InitialSettings = Pick<ShixuSettings, "folder" | "memoFolder" | "fieldNames" | "quickAddLanguages">;
 
 /**
  * 为尚未保存的设置确定初始值（首次启动时调用，结果随即保存）：
  * - 文件夹：库中已有旧版中文默认文件夹则沿用，否则使用当前语言的默认文件夹
- * - 字段名：已有旧版数据（data.json 或旧文件夹）则沿用中文字段名，否则使用当前语言的字段名
+ * - 字段名：已有旧版数据（data.json 或旧文件夹）则沿用中文，否则使用当前语言
+ * - 快捷输入解析语言：默认同时启用中文与英文
  * 返回需要补全的字段（已完整保存的字段不返回）。
  */
 export async function resolveInitialSettings(
@@ -444,10 +447,10 @@ export async function resolveInitialSettings(
     if (saved[key]) continue;
     out[key] = legacy ? LEGACY_DEFAULT_FOLDERS[key] : DEFAULT_SETTINGS[key];
   }
+  const existingInstall = Object.keys(saved).length > 0 || legacyFolderFound;
   const savedNames: Partial<FieldNames> = saved.fieldNames || {};
   const complete = (["important", "urgent", "postponed", "yes"] as const).every((k) => savedNames[k] && isValidFieldName(savedNames[k]));
   if (!complete) {
-    const existingInstall = Object.keys(saved).length > 0 || legacyFolderFound;
     const base = existingInstall ? LEGACY_FIELD_NAMES : DEFAULT_SETTINGS.fieldNames;
     const merged = { ...base };
     for (const k of Object.keys(base) as (keyof FieldNames)[]) {
@@ -455,6 +458,13 @@ export async function resolveInitialSettings(
       if (v && isValidFieldName(v)) merged[k] = v;
     }
     out.fieldNames = merged;
+  }
+  // 快捷输入解析语言：已保存（含全部关闭的空列表）则保留，只过滤掉不支持的值
+  if (Array.isArray(saved.quickAddLanguages)) {
+    const valid = QUICK_ADD_LANGS.filter((l) => saved.quickAddLanguages!.includes(l));
+    if (valid.length !== saved.quickAddLanguages.length) out.quickAddLanguages = valid;
+  } else {
+    out.quickAddLanguages = [...DEFAULT_SETTINGS.quickAddLanguages];
   }
   return out;
 }

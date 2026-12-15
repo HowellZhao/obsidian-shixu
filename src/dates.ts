@@ -104,15 +104,136 @@ export interface ParsedInput {
   tags: string[];
 }
 
-const CN_NUM: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
+/** 快捷输入识别的关键词类别（每类为若干同义词） */
+export type KeywordKey =
+  | "today" | "tomorrow" | "dayAfterTomorrow" | "inThreeDays" | "weekend" | "endOfMonth"
+  | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"
+  | "next" | "this"
+  | "daily" | "weekdays" | "weekly" | "monthly" | "yearly"
+  | "every" | "unitDay" | "unitWeek" | "unitMonth" | "unitYear"
+  | "important" | "urgent" | "importantAndUrgent";
+
+export type QuickAddKeywords = Record<KeywordKey, string[]>;
+
+/** 可启用的快捷输入解析语言 */
+export type QuickAddLang = "zh" | "en";
+export const QUICK_ADD_LANGS: QuickAddLang[] = ["zh", "en"];
+
+/** 关键词分组（用于设置说明中列出各语言识别的关键词） */
+export const KEYWORD_GROUPS: { group: "dates" | "weekdays" | "repeat" | "priority"; keys: KeywordKey[] }[] = [
+  { group: "dates", keys: ["today", "tomorrow", "dayAfterTomorrow", "inThreeDays", "weekend", "endOfMonth"] },
+  { group: "weekdays", keys: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "next", "this"] },
+  { group: "repeat", keys: ["daily", "weekdays", "weekly", "monthly", "yearly", "every", "unitDay", "unitWeek", "unitMonth", "unitYear"] },
+  { group: "priority", keys: ["important", "urgent", "importantAndUrgent"] },
+];
+export const KEYWORD_KEYS: KeywordKey[] = KEYWORD_GROUPS.flatMap((g) => g.keys);
+
+/** 各语言的关键词（中文与此前固定的解析规则完全一致） */
+export const QUICK_ADD_KEYWORDS: Record<QuickAddLang, QuickAddKeywords> = {
+  zh: {
+    today: ["今天"],
+    tomorrow: ["明天"],
+    dayAfterTomorrow: ["后天"],
+    inThreeDays: ["大后天"],
+    weekend: ["周末"],
+    endOfMonth: ["月底"],
+    monday: ["周一", "星期一"],
+    tuesday: ["周二", "星期二"],
+    wednesday: ["周三", "星期三"],
+    thursday: ["周四", "星期四"],
+    friday: ["周五", "星期五"],
+    saturday: ["周六", "星期六"],
+    sunday: ["周日", "周天", "星期日", "星期天"],
+    next: ["下"],
+    this: ["本"],
+    daily: ["每天", "每个天"],
+    weekdays: ["每个工作日", "每工作日", "工作日"],
+    weekly: ["每周", "每个周"],
+    monthly: ["每月", "每个月"],
+    yearly: ["每年", "每个年"],
+    every: ["每"],
+    unitDay: ["天"],
+    unitWeek: ["周"],
+    unitMonth: ["个月", "月"],
+    unitYear: ["年"],
+    important: ["重要"],
+    urgent: ["紧急"],
+    importantAndUrgent: ["重要且紧急", "紧急且重要", "!!"],
+  },
+  en: {
+    today: ["today"],
+    tomorrow: ["tomorrow", "tmr"],
+    dayAfterTomorrow: ["day after tomorrow"],
+    inThreeDays: ["in 3 days"],
+    weekend: ["weekend", "this weekend"],
+    endOfMonth: ["end of month", "eom"],
+    monday: ["monday"],
+    tuesday: ["tuesday"],
+    wednesday: ["wednesday"],
+    thursday: ["thursday"],
+    friday: ["friday"],
+    saturday: ["saturday"],
+    sunday: ["sunday"],
+    next: ["next"],
+    this: ["this"],
+    daily: ["daily", "every day"],
+    weekdays: ["every weekday", "weekdays"],
+    weekly: ["weekly", "every week"],
+    monthly: ["monthly", "every month"],
+    yearly: ["yearly", "every year"],
+    every: ["every"],
+    unitDay: ["day", "days"],
+    unitWeek: ["week", "weeks"],
+    unitMonth: ["month", "months"],
+    unitYear: ["year", "years"],
+    important: ["important"],
+    urgent: ["urgent"],
+    importantAndUrgent: ["important and urgent", "urgent and important", "!!"],
+  },
+};
+
+/** 设置说明中展示的组合写法示例（星期前缀、每 N 单位、时间与日期格式） */
+export const QUICK_ADD_EXAMPLES: Record<QuickAddLang, { weekdays: string[]; repeat: string[]; times: string[] }> = {
+  zh: { weekdays: ["下周五", "本周五"], repeat: ["每2天", "每3周", "每2个月", "每2年"], times: ["下午3点半", "晚上8点15分", "9点", "12月9日"] },
+  en: { weekdays: ["next friday", "this friday"], repeat: ["every 2 days", "every 3 weeks", "every 2 months", "every 2 years"], times: ["3pm", "9:30am", "12 pm"] },
+};
+
+let quickAddLangs: QuickAddLang[] = ["zh"];
+let keywords: QuickAddKeywords = mergeKeywords(quickAddLangs);
+
+function mergeKeywords(langs: QuickAddLang[]): QuickAddKeywords {
+  return Object.fromEntries(
+    KEYWORD_KEYS.map((k) => [k, [...new Set(langs.flatMap((l) => QUICK_ADD_KEYWORDS[l][k]))]])
+  ) as QuickAddKeywords;
+}
+
+/** 设置启用的快捷输入解析语言（可多选；全部关闭时仅识别 #标签、15:30、12/9、2026-12-09 等通用格式） */
+export function setQuickAddLanguages(langs: QuickAddLang[]) {
+  quickAddLangs = QUICK_ADD_LANGS.filter((l) => langs.includes(l));
+  keywords = mergeKeywords(quickAddLangs);
+}
+
+export function getQuickAddLanguages(): QuickAddLang[] {
+  return [...quickAddLangs];
+}
+
+const WEEKDAY_KEYS: KeywordKey[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const UNIT_KEYS: [KeywordKey, string][] = [["unitDay", "day"], ["unitWeek", "week"], ["unitMonth", "month"], ["unitYear", "year"]];
+const CJK_END = /[㐀-鿿豈-﫿]$/;
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** 同义词交替式：长词优先，词内空格可匹配任意空白 */
+const alt = (words: string[]) =>
+  [...words].sort((a, b) => b.length - a.length).map((w) => escapeRe(w).replace(/ /g, "\\s+")).join("|");
 
 /**
- * 旗舰级中文自然语言智能解析：
- * - 日期：今天 / 明天 / 后天 / 大后天 / 周末 / 月底 / 本周五 / 周五 / 下周一 / 12/9 / 12月9日 / 2026-12-09（支持前置无空格，如“明天下午3点评审”）
- * - 时间：9:30 / 09:30 / 9点 / 9点半 / 上午9点 / 下午3点半 / 晚上8点15分
+ * 旗舰级自然语言智能解析（可在设置中启用中文和/或英文关键词）：
+ * - 日期：今天 / 明天 / 后天 / 大后天 / 周末 / 月底 / 本周五 / 周五 / 下周一 / 12/9 / 12月9日 / 2026-12-09
+ * - 时间：9:30 / 09:30 / 3pm / 3:30 pm / 9点 / 9点半 / 上午9点 / 下午3点半 / 晚上8点15分
  * - 重复：每天 / 每个工作日 / 工作日 / 每周 / 每月 / 每年 / 每2天 / 每2周 / 每3个月 / 每2年
  * - 优先级：重要 / 紧急 / 重要且紧急 / 紧急且重要 / !!
  * - 标签：#项目 #化学 #复盘
+ * 关键词需以空白分隔；以汉字结尾的关键词位于开头时可直接连写后续文字（如“明天下午3点评审”）。
  */
 export function parseSmartInput(raw: string, now: string = today()): ParsedInput {
   let title = raw.trim();
@@ -122,20 +243,88 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
   let important = false;
   let urgent = false;
   const tags: string[] = [];
+  const kw = keywords;
+  const zhSyntax = quickAddLangs.includes("zh");
+  const enSyntax = quickAddLangs.includes("en");
 
   const t = parseDate(now) || new Date();
+  const remove = (index: number, length: number) => {
+    title = (title.slice(0, index) + " " + title.slice(index + length)).replace(/\s+/g, " ").trim();
+  };
   const take = (re: RegExp, fn: (m: RegExpMatchArray) => boolean | void) => {
     const m = re.exec(title);
     if (m) {
       const ok = fn(m);
       if (ok === false) return;
-      title = (title.slice(0, m.index) + " " + title.slice(m.index + m[0].length)).replace(/\s+/g, " ").trim();
+      remove(m.index ?? 0, m[0].length);
     }
   };
 
+  /** 日期类关键词（周末、月底、星期名）：用于避免“每周一”“每周末”“每月底”被拆成“每周 + 一”等 */
+  const dateWords = [...kw.weekend, ...kw.endOfMonth, ...WEEKDAY_KEYS.flatMap((k) => kw[k])];
+  const formsDateWord = (matched: string, rest: string) => {
+    for (let i = 1; i < matched.length; i++) {
+      const joined = (matched.slice(-i) + rest).toLowerCase();
+      if (dateWords.some((w) => w.length > i && joined.startsWith(w.toLowerCase()))) return true;
+    }
+    return false;
+  };
+
+  /**
+   * 匹配一个关键词模式：以空白分隔的独立词；或位于开头、以汉字结尾时直接连写后续文字。
+   * body 为正则片段（可含捕获组），fn 返回 false 表示放弃本次匹配。
+   */
+  type PatternOpts = { concat?: boolean; noDigitAfter?: boolean; concatBody?: string };
+  const takePattern = (body: string, fn: (m: RegExpMatchArray) => boolean | void, opts: PatternOpts = {}) => {
+    if (!body) return;
+    const accept = (m: RegExpMatchArray) => {
+      if (fn(m) === false) return false;
+      remove(m.index ?? 0, m[0].length);
+      return true;
+    };
+    if (opts.concat !== false) {
+      const start = new RegExp(`^(?:${body})`, "i").exec(title);
+      // 位于开头且后面是空白或结尾：就是独立词
+      if (start && /^(?:\s|$)/.test(title.slice(start[0].length))) {
+        if (accept(start)) return;
+      } else {
+        // 连写：只允许 concatBody（默认即 body）中以汉字结尾的写法
+        const concatBody = opts.concatBody ?? body;
+        const cs = concatBody ? new RegExp(`^(?:${concatBody})`, "i").exec(title) : null;
+        if (cs) {
+          const rest = title.slice(cs[0].length);
+          if (CJK_END.test(cs[0]) && !formsDateWord(cs[0], rest) && !(opts.noDigitAfter && /^\d/.test(rest)) && accept(cs)) return;
+        }
+      }
+    }
+    const m = new RegExp(`(?:^|\\s)(?:${body})(?=\\s|$)`, "i").exec(title);
+    if (m) accept(m);
+  };
+  const takeWords = (words: string[], fn: () => void, opts?: PatternOpts) => {
+    if (words.length) takePattern(alt(words), fn, opts);
+  };
+  /** 重复关键词只有以“每”类前缀开头的写法（如“每天”“每个工作日”）才允许连写，“工作日志”不会被拆开 */
+  const everyWords = kw.every.map((w) => w.toLowerCase());
+  const takeRepeat = (words: string[], fn: () => void, opts: PatternOpts = {}) => {
+    const concatWords = words.filter((w) => everyWords.some((e) => w.toLowerCase().startsWith(e)));
+    takeWords(words, fn, { ...opts, concatBody: concatWords.length ? alt(concatWords) : "" });
+  };
+
+  const weekdayOf = (word: string): number => {
+    const w = word.toLowerCase().replace(/\s+/g, " ");
+    return WEEKDAY_KEYS.findIndex((k) => kw[k].some((x) => x.toLowerCase() === w));
+  };
+  const allWeekdays = alt(WEEKDAY_KEYS.flatMap((k) => kw[k]));
+  const unitOf = (word: string): string | null => {
+    const w = word.toLowerCase();
+    const hit = UNIT_KEYS.find(([k]) => kw[k].some((x) => x.toLowerCase() === w));
+    return hit ? hit[1] : null;
+  };
+  const allUnits = alt(UNIT_KEYS.flatMap(([k]) => kw[k]));
+
   // 1. 提取 #标签（支持中英文、数字、下划线、斜杠、连字符）
   title = title
-    .replace(/(?:^|\s)#([\u4e00-\u9fa5a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag: string) => {
+    .replace(/(?:^|\s)#([一-龥a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag: string) => {
       if (!tags.includes(tag)) tags.push(tag);
       return " ";
     })
@@ -143,65 +332,67 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
     .trim();
 
   // 2. 重复识别（放前面，支持“每天早上8点吃药”连写）
-  take(/(?:^每个?工作日|(?:\s)每个?工作日(?=\s|$)|(?:^|\s)工作日(?=\s|$))/, () => {
+  takeRepeat(kw.weekdays, () => {
     repeat = "every weekday";
   });
-  take(/(?:^每(\d+)(天|周|个月|月|年)|(?:\s)每(\d+)(天|周|个月|月|年)(?=\s|$))/, (m) => {
-    const num = Number(m[1] || m[3]);
-    const u = m[2] || m[4];
-    if (num <= 0) return false;
-    const unitMap: Record<string, string> = { 天: "day", 周: "week", 个月: "month", 月: "month", 年: "year" };
-    const unit = unitMap[u];
-    repeat = num === 1 ? `every ${unit}` : `every ${num} ${unit}s`;
-  });
-  take(/(?:^每个?天|(?:\s)每个?天(?=\s|$))/, () => {
+  if (kw.every.length && allUnits) {
+    takePattern(`(?:${alt(kw.every)})\\s*(\\d+)\\s*(${allUnits})`, (m) => {
+      const num = Number(m[1]);
+      const unit = unitOf(m[2]);
+      if (num <= 0 || !unit) return false;
+      repeat = num === 1 ? `every ${unit}` : `every ${num} ${unit}s`;
+    });
+  }
+  takeRepeat(kw.daily, () => {
     repeat = "every day";
   });
-  take(/(?:^每个?周(?!末|[一二三四五六日天])|(?:\s)每个?周(?=\s|$))/, () => {
+  takeRepeat(kw.weekly, () => {
     repeat = "every week";
   });
-  take(/(?:^每个?月(?!底|\d)|(?:\s)每个?月(?=\s|$))/, () => {
+  takeRepeat(kw.monthly, () => {
     repeat = "every month";
-  });
-  take(/(?:^每个?年|(?:\s)每个?年(?=\s|$))/, () => {
+  }, { noDigitAfter: true });
+  takeRepeat(kw.yearly, () => {
     repeat = "every year";
   });
 
   // 3. 日期识别（支持独立词与中文前置连写）
-  take(/(?:^大后天|(?:^|\s)大后天(?=\s|$))/, () => {
+  takeWords(kw.inThreeDays, () => {
     due = fmtDate(addDays(t, 3));
   });
-  take(/(?:^后天|(?:^|\s)后天(?=\s|$))/, () => {
+  takeWords(kw.dayAfterTomorrow, () => {
     due = fmtDate(addDays(t, 2));
   });
-  take(/(?:^明天|(?:^|\s)明天(?=\s|$))/, () => {
+  takeWords(kw.tomorrow, () => {
     due = fmtDate(addDays(t, 1));
   });
-  take(/(?:^今天|(?:^|\s)今天(?=\s|$))/, () => {
+  takeWords(kw.today, () => {
     due = now;
   });
-  take(/(?:^周末|(?:^|\s)周末(?=\s|$))/, () => {
+  takeWords(kw.weekend, () => {
     const cur = t.getDay();
     const add = cur === 6 ? 0 : (6 - cur + 7) % 7;
     due = fmtDate(addDays(t, add));
   });
-  take(/(?:^月底|(?:^|\s)月底(?=\s|$))/, () => {
+  takeWords(kw.endOfMonth, () => {
     due = fmtDate(new Date(t.getFullYear(), t.getMonth() + 1, 0));
   });
-  take(/(?:^下(?:周|星期)([一二三四五六日天])|(?:\s)下(?:周|星期)([一二三四五六日天])(?=\s|$))/, (m) => {
-    const ch = m[1] || m[2];
-    const target = CN_NUM[ch];
-    const cur = t.getDay();
-    const add = (target - cur + 7) % 7;
-    due = fmtDate(addDays(t, add === 0 ? 7 : add + 7));
-  });
-  take(/(?:^(?:本)?(?:周|星期)([一二三四五六日天])|(?:\s)(?:本)?(?:周|星期)([一二三四五六日天])(?=\s|$))/, (m) => {
-    const ch = m[1] || m[2];
-    const target = CN_NUM[ch];
-    const cur = t.getDay();
-    const add = (target - cur + 7) % 7;
-    due = fmtDate(addDays(t, add));
-  });
+  if (allWeekdays) {
+    if (kw.next.length) {
+      takePattern(`(?:${alt(kw.next)})\\s*(${allWeekdays})`, (m) => {
+        const target = weekdayOf(m[1]);
+        if (target < 0) return false;
+        const add = (target - t.getDay() + 7) % 7;
+        due = fmtDate(addDays(t, add === 0 ? 7 : add + 7));
+      });
+    }
+    const thisPrefix = kw.this.length ? `(?:(?:${alt(kw.this)})\\s*)?` : "";
+    takePattern(`${thisPrefix}(${allWeekdays})`, (m) => {
+      const target = weekdayOf(m[1]);
+      if (target < 0) return false;
+      due = fmtDate(addDays(t, (target - t.getDay() + 7) % 7));
+    });
+  }
   take(/(?:^|\s)(\d{4})-(\d{1,2})-(\d{1,2})(?=\s|$)/, (m) => {
     const candidate = `${m[1]}-${pad(Number(m[2]))}-${pad(Number(m[3]))}`;
     if (!parseDate(candidate)) return false;
@@ -216,7 +407,7 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
     if (d < addDays(t, -180)) d.setFullYear(d.getFullYear() + 1);
     due = fmtDate(d);
   });
-  take(/(?:^(\d{1,2})月(\d{1,2})[日号]|(?:\s)(\d{1,2})月(\d{1,2})[日号](?=\s|$))/, (m) => {
+  if (zhSyntax) take(/(?:^(\d{1,2})月(\d{1,2})[日号]|(?:\s)(\d{1,2})月(\d{1,2})[日号](?=\s|$))/, (m) => {
     const mo = Number(m[1] || m[3]);
     const da = Number(m[2] || m[4]);
     if (mo < 1 || mo > 12 || da < 1 || da > 31) return false;
@@ -226,14 +417,22 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
     due = fmtDate(d);
   });
 
-  // 4. 时间识别（支持前置无空格连写如“下午3点半开会”及独立时间如“9:30”）
+  // 4. 时间识别：9:30 始终识别；3pm / 3:30 pm 需启用英文；“下午3点半开会”等需启用中文
   take(/(?:^|\s)(\d{1,2}):(\d{2})(?=\s|$)/, (m) => {
     const h = Number(m[1]);
     const mi = Number(m[2]);
     if (h < 0 || h > 23 || mi < 0 || mi > 59) return false;
     time = `${pad(h)}:${pad(mi)}`;
   });
-  take(/(?:^(凌晨|早上|上午|中午|下午|傍晚|晚上)?(\d{1,2})点(半|(\d{1,2})分?)?|(?:\s)(凌晨|早上|上午|中午|下午|傍晚|晚上)?(\d{1,2})点(半|(\d{1,2})分?)?(?=\s|$))/, (m) => {
+  if (enSyntax) take(/(?:^|\s)(\d{1,2})(?::(\d{2}))?\s?([ap])\.?m\.?(?=\s|$)/i, (m) => {
+    let h = Number(m[1]);
+    const mi = Number(m[2] || 0);
+    if (h < 1 || h > 12 || mi < 0 || mi > 59) return false;
+    if (m[3].toLowerCase() === "p" && h !== 12) h += 12;
+    if (m[3].toLowerCase() === "a" && h === 12) h = 0;
+    time = `${pad(h)}:${pad(mi)}`;
+  });
+  if (zhSyntax) take(/(?:^(凌晨|早上|上午|中午|下午|傍晚|晚上)?(\d{1,2})点(半|(\d{1,2})分?)?|(?:\s)(凌晨|早上|上午|中午|下午|傍晚|晚上)?(\d{1,2})点(半|(\d{1,2})分?)?(?=\s|$))/, (m) => {
     const period = m[1] || m[5] || "";
     let h = Number(m[2] || m[6]);
     const minToken = m[3] || m[7] || "";
@@ -249,17 +448,17 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
     time = `${pad(h)}:${pad(mi)}`;
   });
 
-  // 5. 重要 / 紧急识别
-  take(/(?:^|\s)(重要且紧急|紧急且重要|!!)(?=\s|$)/, () => {
+  // 5. 重要 / 紧急识别（必须为独立词）
+  takeWords(kw.importantAndUrgent, () => {
     important = true;
     urgent = true;
-  });
-  take(/(?:^|\s)重要(?=\s|$)/, () => {
+  }, { concat: false });
+  takeWords(kw.important, () => {
     important = true;
-  });
-  take(/(?:^|\s)紧急(?=\s|$)/, () => {
+  }, { concat: false });
+  takeWords(kw.urgent, () => {
     urgent = true;
-  });
+  }, { concat: false });
 
   const finalTitle = title.trim() || raw.trim();
   return { title: finalTitle, due, time, repeat, important, urgent, tags };
