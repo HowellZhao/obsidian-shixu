@@ -3059,14 +3059,36 @@ export class ShixuView extends ItemView {
     });
 
     const body = el.createDiv("sx-detail-body");
-    const title = body.createEl("input", { cls: "sx-detail-title", type: "text", value: t.title });
+    const title = body.createEl("textarea", { cls: "sx-detail-title sx-auto-ta", placeholder: "输入任务名称" });
+    title.rows = 1;
+    title.value = t.title;
+    const resizeTitle = () => autoSizeTextarea(title, 36, 220);
+    window.requestAnimationFrame(resizeTitle);
+    window.setTimeout(() => {
+      if (title.isConnected) resizeTitle();
+    }, 60);
+    title.addEventListener("input", () => {
+      if (/[\r\n]/.test(title.value)) {
+        const pos = title.selectionStart ?? title.value.length;
+        title.value = title.value.replace(/[\r\n]+/g, " ");
+        title.setSelectionRange(pos, pos);
+      }
+      resizeTitle();
+    });
     title.addEventListener("change", () => {
-      const v = title.value.trim();
-      if (!v) title.value = t.title;
-      else if (v !== t.title) void this.store.update(t.id, { title: v });
+      const v = title.value.replace(/[\r\n]+/g, " ").trim();
+      if (!v) {
+        title.value = t.title;
+        resizeTitle();
+      } else if (v !== t.title) {
+        void this.store.update(t.id, { title: v });
+      }
     });
     title.addEventListener("keydown", (ev) => {
-      if (!isImeEvent(ev) && ev.key === "Enter") title.blur();
+      if (!isImeEvent(ev) && ev.key === "Enter") {
+        ev.preventDefault();
+        title.blur();
+      }
     });
 
     // 备注区（自动随文字内容调节高度）
