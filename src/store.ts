@@ -1,5 +1,5 @@
 // 数据层：Markdown ↔ 任务树，稳定运行时 UID、YAML Frontmatter 无损保留、#标签、清单图标与主题色、手动拖拽排序、批量操作与撤销栈
-import { App, Events, TFile, normalizePath } from "obsidian";
+import { App, Events, TFile, TFolder, Vault, normalizePath } from "obsidian";
 import { QUICK_ADD_LANGS, QuickAddLang, diffDays, nextOccurrence, overdueDays, parseSmartInput, today } from "./dates";
 import { tr } from "./i18n";
 
@@ -318,6 +318,25 @@ export function findSiblingsOf(tasks: TaskNode[], target: TaskNode): TaskNode[] 
   return null;
 }
 
+/** 库根目录在设置中写作 "/"（Obsidian 中根文件夹的路径） */
+export const ROOT_FOLDER = "/";
+
+export function isRootFolder(folder: string): boolean {
+  return folder === ROOT_FOLDER || folder === "";
+}
+
+/** 判断路径是否位于（或就是）指定文件夹之内；根目录包含一切 */
+export function isInFolder(path: string, folder: string): boolean {
+  return isRootFolder(folder) || path === folder || path.startsWith(folder + "/");
+}
+
+/** 按路径取文件夹；根目录用 getRoot()，不存在时返回 null */
+export function getFolder(vault: Vault, folder: string): TFolder | null {
+  if (isRootFolder(folder)) return vault.getRoot();
+  const f = vault.getAbstractFileByPath(folder);
+  return f instanceof TFolder ? f : null;
+}
+
 export interface ShixuSettings {
   folder: string;
   memoFolder: string;
@@ -632,17 +651,19 @@ export class TaskStore extends Events {
   }
 
   get folder(): string {
-    return normalizePath(this.getSettings().folder || DEFAULT_SETTINGS.folder);
+    const path = normalizePath(this.getSettings().folder || DEFAULT_SETTINGS.folder);
+    return isRootFolder(path) ? ROOT_FOLDER : path;
   }
 
   get memoFolder(): string {
-    return normalizePath(this.getSettings().memoFolder || DEFAULT_SETTINGS.memoFolder);
+    const path = normalizePath(this.getSettings().memoFolder || DEFAULT_SETTINGS.memoFolder);
+    return isRootFolder(path) ? ROOT_FOLDER : path;
   }
 
 
   private async ensureFolder() {
     const path = this.folder;
-    if (!(await this.app.vault.adapter.exists(path))) {
+    if (!isRootFolder(path) && !(await this.app.vault.adapter.exists(path))) {
       await this.app.vault.createFolder(path).catch(() => {});
     }
     const files = this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === path);

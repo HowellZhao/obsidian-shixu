@@ -236,7 +236,7 @@
     "general": "General",
     "helpQuickSyntax": "Help & quick syntax",
     "memoFolder": "Memo folder",
-    "memoFolderDesc": "Folder for memo Markdown files; subfolders are categories",
+    "memoFolderDesc": "Folder for memo Markdown files; subfolders are categories (use / for the vault root)",
     "quickAddDesc": "Languages whose keywords are recognized when typing a new task, e.g. \"tomorrow 3pm Report important\". #tags, times like 15:30 and dates like 12/9 or 2026-12-09 always work.",
     "quickAddExampleSuffix": " (e.g. {{examples}})",
     "quickAddGroup": {
@@ -254,7 +254,7 @@
     "quickAddLine": "{{label}}: {{items}}",
     "sortOrderDesc": "Priority first: importance/urgency, then due date. Date first: due date, then importance/urgency. Manual: drag-and-drop order.",
     "taskFolder": "Task folder",
-    "taskFolderDesc": "Folder for list Markdown files; each list is one .md file"
+    "taskFolderDesc": "Folder for list Markdown files; each list is one .md file (use / for the vault root)"
   },
   "stats": {
     "completedThisWeek": "Completed this week",

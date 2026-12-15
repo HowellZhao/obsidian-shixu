@@ -4,7 +4,7 @@ import { WEEKDAYS, addDays, canonicalRepeat, diffDays, fmtDate, fmtMonth, fmtMon
 import { lang, tr } from "./i18n";
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, isImeEvent, renderSmartPreview } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
-import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
+import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, getFolder, isInFolder, isRootFolder, smartSort, taskCoversDate } from "./store";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
 
@@ -842,7 +842,7 @@ export class ShixuView extends ItemView {
       return n;
     }
     if (key === "memo") {
-      return this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(this.store.memoFolder + "/")).length;
+      return this.app.vault.getMarkdownFiles().filter((f) => isInFolder(f.path, this.store.memoFolder)).length;
     }
     return null;
   }
@@ -2225,9 +2225,9 @@ export class ShixuView extends ItemView {
 
   private getMemoSubfolders(): string[] {
     const folder = this.store.memoFolder;
-    const rootFolder = this.app.vault.getAbstractFileByPath(folder);
+    const rootFolder = getFolder(this.app.vault, folder);
     const names = new Set<string>();
-    if (rootFolder instanceof TFolder) {
+    if (rootFolder) {
       for (const ch of rootFolder.children) {
         if (ch instanceof TFolder) names.add(ch.name);
       }
@@ -2239,7 +2239,7 @@ export class ShixuView extends ItemView {
     const token = ++this.memoRenderToken;
     board.empty();
     const folder = this.store.memoFolder;
-    const files = this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(folder + "/"));
+    const files = this.app.vault.getMarkdownFiles().filter((f) => isInFolder(f.path, folder));
     const catSet = new Set<string>([...files.map((f) => this.memoCategory(f)), ...this.getMemoSubfolders()]);
     const categories = [...catSet].sort((a, b) => (a === UNCATEGORIZED ? 1 : b === UNCATEGORIZED ? -1 : a.localeCompare(b, "zh")));
 
@@ -2270,7 +2270,7 @@ export class ShixuView extends ItemView {
           if (!(f instanceof TFile)) return;
           if (this.pendingMemoFlush) await this.pendingMemoFlush();
           const dir = value === UNCATEGORIZED ? folder : `${folder}/${value}`;
-          await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
+          if (!isRootFolder(normalizePath(dir))) await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
           const target = normalizePath(`${dir}/${f.name}`);
           if (target === f.path) return;
           await this.app.fileManager.renameFile(f, target);
@@ -2455,7 +2455,7 @@ export class ShixuView extends ItemView {
         if (!sel.value) return;
         await flushSave();
         const dir = sel.value === UNCATEGORIZED ? folder : `${folder}/${sel.value}`;
-        await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
+        if (!isRootFolder(normalizePath(dir))) await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
         const target = normalizePath(`${dir}/${file.name}`);
         await this.app.fileManager.renameFile(file, target);
         this.selectedMemo = target;
@@ -2497,7 +2497,7 @@ export class ShixuView extends ItemView {
       onSubmit: async (name) => {
         const safe = name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
         if (!safe) return;
-        await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
+        if (!isRootFolder(normalizePath(dir))) await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
         const target = normalizePath(`${dir}/${safe}.md`);
         if (this.app.vault.getAbstractFileByPath(target)) {
           new Notice(tr("common.aMemoWithThisNameAlready"));

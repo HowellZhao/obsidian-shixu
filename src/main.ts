@@ -10,6 +10,7 @@ import {
   SortMode,
   TaskStore,
   getFieldNames,
+  isInFolder,
   isValidFieldName,
   resolveInitialSettings,
   setFieldNames,
@@ -94,8 +95,8 @@ export default class ShixuPlugin extends Plugin {
 
     const onVaultChange = (file: TAbstractFile, oldPath?: string) => {
       if (this.store.isSelfWrite(file.path) || (oldPath && this.store.isSelfWrite(oldPath))) return;
-      const inTaskFolder = this.isInFolder(file.path, this.store.folder) || (oldPath ? this.isInFolder(oldPath, this.store.folder) : false);
-      const inMemoFolder = this.isInFolder(file.path, this.store.memoFolder) || (oldPath ? this.isInFolder(oldPath, this.store.memoFolder) : false);
+      const inTaskFolder = isInFolder(file.path, this.store.folder) || (oldPath ? isInFolder(oldPath, this.store.folder) : false);
+      const inMemoFolder = isInFolder(file.path, this.store.memoFolder) || (oldPath ? isInFolder(oldPath, this.store.memoFolder) : false);
       if (!inTaskFolder && !inMemoFolder) return;
       this.scheduleReload(inTaskFolder);
     };
@@ -113,10 +114,6 @@ export default class ShixuPlugin extends Plugin {
       window.clearTimeout(this.reloadTimer);
       this.reloadTimer = null;
     }
-  }
-
-  private isInFolder(filePath: string, folder: string): boolean {
-    return filePath === folder || filePath.startsWith(folder + "/");
   }
 
   private scheduleReload(reloadTasks: boolean) {

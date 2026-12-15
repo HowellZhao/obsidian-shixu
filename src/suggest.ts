@@ -9,7 +9,7 @@ export class FolderSuggest extends AbstractInputSuggest<TFolder> {
   protected getSuggestions(query: string): TFolder[] {
     const q = query.trim().toLowerCase();
     return this.app.vault
-      .getAllFolders(false)
+      .getAllFolders(true)
       .filter((f) => f.path.toLowerCase().includes(q))
       .sort((a, b) => a.path.localeCompare(b.path));
   }
