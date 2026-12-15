@@ -1,6 +1,7 @@
 // 数据层：Markdown ↔ 任务树，稳定运行时 UID、YAML Frontmatter 无损保留、#标签、清单图标与主题色、手动拖拽排序、批量操作与撤销栈
 import { App, Events, TFile, normalizePath } from "obsidian";
 import { diffDays, nextOccurrence, overdueDays, parseSmartInput, today } from "./dates";
+import { tr } from "./i18n";
 
 export type TaskStatus = " " | "x" | "-";
 export type SortMode = "smart" | "time" | "manual";
@@ -351,22 +352,22 @@ export const PALETTE = ["blue", "green", "purple", "orange", "teal", "rose", "in
 
 /** 16 个精选清单图标（仿时光序分类图标） */
 export const LIST_ICONS: { id: string; label: string }[] = [
-  { id: "folder", label: "文件夹" },
-  { id: "briefcase", label: "工作" },
-  { id: "rocket", label: "项目" },
-  { id: "target", label: "目标" },
-  { id: "book-open", label: "学习" },
-  { id: "home", label: "家庭" },
-  { id: "trending-up", label: "投资" },
-  { id: "flame", label: "热爱" },
-  { id: "heart", label: "健康" },
-  { id: "star", label: "收藏" },
-  { id: "compass", label: "探索" },
-  { id: "zap", label: "灵感" },
-  { id: "coffee", label: "生活" },
-  { id: "globe", label: "出行" },
-  { id: "award", label: "成就" },
-  { id: "layers", label: "通用" },
+  { id: "folder", label: tr("icon.folder") },
+  { id: "briefcase", label: tr("icon.briefcase") },
+  { id: "rocket", label: tr("icon.rocket") },
+  { id: "target", label: tr("icon.target") },
+  { id: "book-open", label: tr("icon.bookOpen") },
+  { id: "home", label: tr("icon.home") },
+  { id: "trending-up", label: tr("icon.trendingUp") },
+  { id: "flame", label: tr("icon.flame") },
+  { id: "heart", label: tr("icon.heart") },
+  { id: "star", label: tr("icon.star") },
+  { id: "compass", label: tr("icon.compass") },
+  { id: "zap", label: tr("icon.zap") },
+  { id: "coffee", label: tr("icon.coffee") },
+  { id: "globe", label: tr("icon.globe") },
+  { id: "award", label: tr("icon.award") },
+  { id: "layers", label: tr("icon.layers") },
 ];
 
 const FAKE_REPEAT_NAMES = new Set(["每天", "工作日", "每个工作日", "每周", "每月", "每年", "自定义"]);
@@ -461,14 +462,14 @@ export class TaskStore extends Events {
   iconOf(name: string): string {
     const s = this.getSettings();
     if (s.listIcons && s.listIcons[name]) return s.listIcons[name];
-    // 根据常见中文清单名给出自然默认图标
-    if (/项目|工程|调试/.test(name)) return "rocket";
-    if (/事业|工作|办公/.test(name)) return "briefcase";
-    if (/学习|精进|阅读|书/.test(name)) return "book-open";
-    if (/家庭|生活|家/.test(name)) return "home";
-    if (/投资|理财|财务|股/.test(name)) return "trending-up";
-    if (/passion|热爱|兴趣/i.test(name)) return "flame";
-    if (/健康|运动|健身/.test(name)) return "heart";
+    // 根据常见中英文清单名给出自然默认图标
+    if (/项目|工程|调试|project/i.test(name)) return "rocket";
+    if (/事业|工作|办公|work|job|career|office/i.test(name)) return "briefcase";
+    if (/学习|精进|阅读|书|study|learn|read|book/i.test(name)) return "book-open";
+    if (/家庭|生活|家|home|family|life/i.test(name)) return "home";
+    if (/投资|理财|财务|股|invest|financ|money|stock/i.test(name)) return "trending-up";
+    if (/passion|热爱|兴趣|hobby|hobbies/i.test(name)) return "flame";
+    if (/健康|运动|健身|health|fitness|sport|workout/i.test(name)) return "heart";
     return "folder";
   }
 
@@ -549,9 +550,10 @@ export class TaskStore extends Events {
     }
     const files = this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === path);
     if (files.length === 0) {
-      const initPath = normalizePath(`${path}/收件箱.md`);
+      const inboxName = tr("common.inbox");
+      const initPath = normalizePath(`${path}/${inboxName}.md`);
       this.markSelfWrite(initPath);
-      await this.app.vault.create(initPath, "# 收件箱\n\n");
+      await this.app.vault.create(initPath, `# ${inboxName}\n\n`);
     }
   }
 
@@ -642,7 +644,7 @@ export class TaskStore extends Events {
       if (has) affected.push(l);
     }
     if (!affected.length) return 0;
-    this.pushUndo("全部过期事项顺延到今天", affected);
+    this.pushUndo(tr("undo.postponeOverdue"), affected);
     let count = 0;
     for (const l of affected) {
       walkTasks(l.tasks, (t) => {
@@ -771,7 +773,7 @@ export class TaskStore extends Events {
       tags: mergedTags,
       note: defaults?.note ? [...defaults.note] : [],
     };
-    this.pushUndo(`添加「${node.title}」`, [list]);
+    this.pushUndo(tr("undo.add", { title: node.title }), [list]);
     if (parentId) {
       const parent = findTask(list.tasks, parentId);
       if (parent) parent.children.push(node);
@@ -787,7 +789,7 @@ export class TaskStore extends Events {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
-    this.pushUndo(`修改「${t.title}」`, [hit.list]);
+    this.pushUndo(tr("undo.edit", { title: t.title }), [hit.list]);
     if (patch.due !== undefined && patch.due !== t.due) {
       const now = today();
       if (!patch.due) {
@@ -809,7 +811,12 @@ export class TaskStore extends Events {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
-    const actionName = t.status !== " " ? `重新打开「${t.title}」` : fail ? `标记失败「${t.title}」` : `完成「${t.title}」`;
+    const actionName =
+      t.status !== " "
+        ? tr("undo.reopen", { title: t.title })
+        : fail
+          ? tr("undo.markFailed", { title: t.title })
+          : tr("undo.complete", { title: t.title });
     this.pushUndo(actionName, [hit.list]);
     if (t.status !== " ") {
       t.status = " ";
@@ -827,7 +834,7 @@ export class TaskStore extends Events {
   async remove(id: string) {
     const hit = this.find(id);
     if (!hit) return;
-    this.pushUndo(`删除「${hit.task.title}」`, [hit.list]);
+    this.pushUndo(tr("undo.delete", { title: hit.task.title }), [hit.list]);
     removeTask(hit.list.tasks, id);
     await this.persist(hit.list);
   }
@@ -836,7 +843,7 @@ export class TaskStore extends Events {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
-    this.pushUndo(`改期「${t.title}」`, [hit.list]);
+    this.pushUndo(tr("undo.reschedule", { title: t.title }), [hit.list]);
     const now = today();
     if (t.due && dateStr > t.due) {
       t.postponed = (t.postponed || 0) + Math.max(0, diffDays(t.due, dateStr));
@@ -855,7 +862,12 @@ export class TaskStore extends Events {
     if (!hit || !target) return null;
     if (target === hit.list && !beforeTaskId) return id;
 
-    this.pushUndo(target === hit.list ? `调整「${hit.task.title}」顺序` : `移动「${hit.task.title}」到「${targetName}」`, [hit.list, target]);
+    this.pushUndo(
+      target === hit.list
+        ? tr("undo.reorder", { title: hit.task.title })
+        : tr("undo.move", { title: hit.task.title, targetName }),
+      [hit.list, target]
+    );
     const detached = detachTask(hit.list.tasks, id);
     if (!detached) return null;
 
@@ -913,7 +925,7 @@ export class TaskStore extends Events {
     const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x && x.task.status === " ");
     if (!hits.length) return 0;
     const affected = [...new Set(hits.map((h) => h.list))];
-    this.pushUndo(`批量完成 ${hits.length} 条事项`, affected);
+    this.pushUndo(tr("undo.completeTasks", { count: hits.length }), affected);
     const now = today();
     for (const h of hits) {
       h.task.status = "x";
@@ -929,7 +941,7 @@ export class TaskStore extends Events {
     const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x);
     if (!hits.length) return 0;
     const affected = [...new Set(hits.map((h) => h.list))];
-    this.pushUndo(`批量改期 ${hits.length} 条事项`, affected);
+    this.pushUndo(tr("undo.rescheduleTasks", { count: hits.length }), affected);
     const now = today();
     for (const h of hits) {
       const t = h.task;
@@ -948,7 +960,7 @@ export class TaskStore extends Events {
     const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x && x.list !== target);
     if (!hits.length) return 0;
     const affected = [...new Set([...hits.map((h) => h.list), target])];
-    this.pushUndo(`批量移动 ${hits.length} 条到「${targetName}」`, affected);
+    this.pushUndo(tr("undo.moveTasks", { count: hits.length, targetName }), affected);
     for (const h of hits) {
       const d = detachTask(h.list.tasks, h.task.id);
       if (d) target.tasks.push(d);
@@ -962,7 +974,7 @@ export class TaskStore extends Events {
     const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x);
     if (!hits.length) return 0;
     const affected = [...new Set(hits.map((h) => h.list))];
-    this.pushUndo(`批量删除 ${hits.length} 条事项`, affected);
+    this.pushUndo(tr("undo.deleteTasks", { count: hits.length }), affected);
     for (const h of hits) removeTask(h.list.tasks, h.task.id);
     for (const l of affected) await this.persist(l, false);
     this.trigger("update");

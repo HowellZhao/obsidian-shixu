@@ -1,4 +1,5 @@
 // 日期与智能自然语言解析（支持中英文混排、无空格前置日期/时间/重复、#标签、月末钳制、时区安全）
+import { tr } from "./i18n";
 
 export function pad(n: number): string {
   return n < 10 ? "0" + n : String(n);
@@ -51,19 +52,34 @@ export function addMonthsClamped(d: Date, months: number): Date {
   return new Date(firstOfTarget.getFullYear(), firstOfTarget.getMonth(), Math.min(d.getDate(), lastDay));
 }
 
-export const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+export const WEEKDAYS: string[] = tr("date.weekdaysShort", { returnObjects: true });
+
+const monthName = (monthIndex: number): string => tr("date.monthsShort", { returnObjects: true })[monthIndex];
+
+/** 年月标题：2026年12月 / Dec 2026 */
+export function fmtMonth(year: number, monthIndex: number): string {
+  const month = monthIndex + 1;
+  return tr("date.monthYear", { year, month, monthName: monthName(monthIndex) });
+}
+
+/** 月日：12月9日 / Dec 9 */
+export function fmtMonthDay(d: Date): string {
+  const month = d.getMonth() + 1;
+  const day = d.getDate();
+  return tr("date.monthDay", { month, day, monthName: monthName(d.getMonth()) });
+}
 
 /** 今天 / 明天 / 后天 / 昨天 / 前天 / 周X / M/D 周X */
 export function humanDate(dateStr: string, now: string = today()): string {
-  if (dateStr === now) return "今天";
+  if (dateStr === now) return tr("common.today");
   const d = parseDate(dateStr);
   const t = parseDate(now);
   if (!d || !t) return dateStr;
   const diff = diffDays(now, dateStr);
-  if (diff === 1) return "明天";
-  if (diff === 2) return "后天";
-  if (diff === -1) return "昨天";
-  if (diff === -2) return "前天";
+  if (diff === 1) return tr("common.tomorrow");
+  if (diff === 2) return tr("common.in2Days");
+  if (diff === -1) return tr("date.yesterday");
+  if (diff === -2) return tr("date.twoDaysAgo");
   if (diff > 2 && diff < 7) return WEEKDAYS[d.getDay()];
   if (d.getFullYear() !== t.getFullYear()) {
     return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
@@ -296,9 +312,15 @@ export function humanRepeat(rule: string | null): string {
   if (!rule) return "";
   const m = /^every\s+(?:(\d+)\s+)?(day|weekday|week|month|year)s?$/.exec(rule.trim().toLowerCase());
   if (!m) return rule;
-  const n = m[1] && m[1] !== "1" ? m[1] : "";
-  const unit: Record<string, string> = { day: "天", weekday: "个工作日", week: "周", month: "个月", year: "年" };
-  if (!n && m[2] === "month") return "每月";
-  if (!n && m[2] === "weekday") return "每个工作日";
-  return `每${n}${unit[m[2]]}`;
+  const unit = m[2] as "day" | "weekday" | "week" | "month" | "year";
+  const n = Number(m[1] || 1);
+  return n > 1 ? tr(`repeat.everyN.${unit}`, { n }) : tr(`repeat.every.${unit}`);
+}
+
+/** 标准单周期重复规则（every day / weekday / week / month / year），其余（含 every 2 weeks 等）返回 null */
+export function canonicalRepeat(rule: string | null): string | null {
+  if (!rule) return null;
+  const m = /^every\s+(?:(\d+)\s+)?(day|weekday|week|month|year)s?$/.exec(rule.trim().toLowerCase());
+  if (!m || (m[1] && m[1] !== "1")) return null;
+  return `every ${m[2]}`;
 }

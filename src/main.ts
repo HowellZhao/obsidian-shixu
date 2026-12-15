@@ -1,4 +1,5 @@
 import { App, Notice, Plugin, PluginSettingTab, Setting, TAbstractFile, WorkspaceLeaf } from "obsidian";
+import { tr } from "./i18n";
 import { AddTaskModal } from "./modals";
 import { buildDailyMarkdownReport } from "./stats";
 import { DEFAULT_SETTINGS, ShixuSettings, SortMode, TaskStore } from "./store";
@@ -30,20 +31,20 @@ export default class ShixuPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE_SHIXU, (leaf) => new ShixuView(leaf, this.store, () => this.saveSettings()));
 
-    this.addRibbonIcon("calendar-check", "打开任务面板", () => {
+    this.addRibbonIcon("calendar-check", tr("command.openTaskPanel"), () => {
       void this.activate();
     });
-    this.addCommand({ id: "open", name: "打开任务面板", callback: () => void this.activate() });
-    this.addCommand({ id: "open-day", name: "打开我的一天", callback: () => void this.activate("day") });
-    this.addCommand({ id: "open-list", name: "打开全部事项", callback: () => void this.activate("list") });
-    this.addCommand({ id: "open-quadrant", name: "打开四象限", callback: () => void this.activate("quadrant") });
-    this.addCommand({ id: "open-week", name: "打开我的一周", callback: () => void this.activate("week") });
-    this.addCommand({ id: "open-month", name: "打开我的一月", callback: () => void this.activate("month") });
-    this.addCommand({ id: "open-schedule", name: "打开日程时间轴", callback: () => void this.activate("schedule") });
-    this.addCommand({ id: "open-stats", name: "打开统计复盘", callback: () => void this.activate("stats") });
+    this.addCommand({ id: "open", name: tr("command.openTaskPanel"), callback: () => void this.activate() });
+    this.addCommand({ id: "open-day", name: tr("command.openMyDay"), callback: () => void this.activate("day") });
+    this.addCommand({ id: "open-list", name: tr("command.openAllTasks"), callback: () => void this.activate("list") });
+    this.addCommand({ id: "open-quadrant", name: tr("command.openMatrix"), callback: () => void this.activate("quadrant") });
+    this.addCommand({ id: "open-week", name: tr("command.openMyWeek"), callback: () => void this.activate("week") });
+    this.addCommand({ id: "open-month", name: tr("command.openMyMonth"), callback: () => void this.activate("month") });
+    this.addCommand({ id: "open-schedule", name: tr("command.openSchedule"), callback: () => void this.activate("schedule") });
+    this.addCommand({ id: "open-stats", name: tr("command.openStatistics"), callback: () => void this.activate("stats") });
     this.addCommand({
       id: "quick-add",
-      name: "快速新建事项",
+      name: tr("command.quickAddTask"),
       callback: () => {
         void (async () => {
           if (!this.store.lists.length) await this.store.load();
@@ -53,15 +54,15 @@ export default class ShixuPlugin extends Plugin {
     });
     this.addCommand({
       id: "copy-daily-report",
-      name: "复制今日日报",
+      name: tr("common.copyDailyReport"),
       callback: () => {
         void (async () => {
           if (!this.store.lists.length) await this.store.load();
           try {
             await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store));
-            new Notice("今日日报已复制到剪贴板");
+            new Notice(tr("common.dailyReportCopiedToClipboard"));
           } catch {
-            new Notice("已生成日报");
+            new Notice(tr("common.dailyReportGenerated"));
           }
         })();
       },
@@ -138,22 +139,22 @@ class ShixuSettingTab extends PluginSettingTab {
     containerEl.empty();
     containerEl.addClass("sx-settings");
 
-    new Setting(containerEl).setName("基础设置").setHeading();
+    new Setting(containerEl).setName(tr("settings.general")).setHeading();
 
     new Setting(containerEl)
-      .setName("默认打开页面")
-      .setDesc("每次打开插件时默认显示的视图（推荐「我的一天」）")
+      .setName(tr("settings.defaultView"))
+      .setDesc(tr("settings.defaultViewDesc"))
       .addDropdown((d) => {
-        d.addOption("day", "我的一天")
-          .addOption("list", "全部")
-          .addOption("quadrant", "四象限")
-          .addOption("schedule", "日程")
-          .addOption("week", "我的一周")
-          .addOption("month", "我的一月")
-          .addOption("undated", "待排期")
-          .addOption("repeat", "重复")
-          .addOption("memo", "备忘录")
-          .addOption("stats", "统计复盘");
+        d.addOption("day", tr("common.myDay"))
+          .addOption("list", tr("common.all"))
+          .addOption("quadrant", tr("common.matrix"))
+          .addOption("schedule", tr("common.schedule"))
+          .addOption("week", tr("common.myWeek"))
+          .addOption("month", tr("common.myMonth"))
+          .addOption("undated", tr("common.unscheduled"))
+          .addOption("repeat", tr("common.recurring"))
+          .addOption("memo", tr("common.memos"))
+          .addOption("stats", tr("common.statistics"));
         d.setValue(this.plugin.settings.defaultSection || "day");
         d.onChange((v) => {
           this.plugin.settings.defaultSection = v;
@@ -162,8 +163,8 @@ class ShixuSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("事项文件夹")
-      .setDesc("存放清单 Markdown 的目录，每个清单对应一个 .md 文件")
+      .setName(tr("settings.taskFolder"))
+      .setDesc(tr("settings.taskFolderDesc"))
       .addText((t) =>
         t.setValue(this.plugin.settings.folder).onChange((v) => {
           this.plugin.settings.folder = v.trim() || DEFAULT_SETTINGS.folder;
@@ -176,8 +177,8 @@ class ShixuSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("备忘录文件夹")
-      .setDesc("存放备忘录 Markdown 的目录，子文件夹即分类")
+      .setName(tr("settings.memoFolder"))
+      .setDesc(tr("settings.memoFolderDesc"))
       .addText((t) =>
         t.setValue(this.plugin.settings.memoFolder).onChange((v) => {
           this.plugin.settings.memoFolder = v.trim() || DEFAULT_SETTINGS.memoFolder;
@@ -189,10 +190,12 @@ class ShixuSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("默认排序方式")
-      .setDesc("重要优先：先重要紧急后到期日；时间优先：先到期日后重要紧急；手动排序：按拖拽顺序排列")
+      .setName(tr("settings.defaultSortOrder"))
+      .setDesc(
+        tr("settings.sortOrderDesc")
+      )
       .addDropdown((d) => {
-        d.addOption("smart", "重要优先").addOption("time", "时间优先").addOption("manual", "手动排序");
+        d.addOption("smart", tr("common.priorityFirst")).addOption("time", tr("common.dateFirst")).addOption("manual", tr("common.manual"));
         d.setValue(this.plugin.settings.sortMode || "smart");
         d.onChange((v) => {
           this.plugin.settings.sortMode = v as SortMode;
@@ -204,8 +207,10 @@ class ShixuSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("到期未完成自动顺延")
-      .setDesc("打开及午夜跨天时自动把过期未完成的事项顺延到今天，并累计“已顺延 N 天”")
+      .setName(tr("settings.autoPostponeOverdueTasks"))
+      .setDesc(
+        tr("settings.autoPostponeDesc")
+      )
       .addToggle((t) => {
         t.setValue(this.plugin.settings.autoPostpone !== false);
         t.onChange((v) => {
@@ -214,7 +219,7 @@ class ShixuSettingTab extends PluginSettingTab {
         });
       });
 
-    new Setting(containerEl).setName("使用帮助与快捷语法").setHeading();
+    new Setting(containerEl).setName(tr("settings.helpQuickSyntax")).setHeading();
     const help = containerEl.createDiv("sx-help-box");
 
     const addSection = (title: string, items: string[]) => {
@@ -223,20 +228,6 @@ class ShixuSettingTab extends PluginSettingTab {
       for (const it of items) ul.createEl("li", { text: it });
     };
 
-    addSection("1. 新建事项与自然语言语法", [
-      "点击任意视图表头或卡片右侧「＋」按钮（或按快捷键 N），即可打开「新建事项」弹窗，一站式设置日期、时间、四象限、清单、重复、标签与备注",
-      "弹窗标题栏同时支持自然语言解析：如「明天下午3点 提交方案 #项目 重要」「每天早上8点 吃药」",
-    ]);
-
-    addSection("2. 标签筛选与全量历史搜索", [
-      "左侧导航栏底部（手机端在左上角 ☰ 抽屉中）集中展示所有 #标签，点击即可跨清单筛选对应事项",
-      "顶部搜索框（快捷键 /）自动进行全量历史检索，输入关键词即可命中并展开所有历史已完成与待办事项（支持标题、备注、#标签与清单名）",
-    ]);
-
-    addSection("3. 鼠标、触控与快捷键", [
-      "单击圆圈：完成 / 重新打开；右键或手机长按任务行：标记失败、快捷改期、移动清单、删除；双击标题：原地改名",
-      "点击左侧清单图标或清单菜单：自定义 16 种图标与 12 种主题色；PC 端拖拽侧边栏清单可自由调整排序",
-      "N 新建事项 ｜ / 全局搜索 ｜ ↑/↓ 切换任务 ｜ Space 完成/重开 ｜ Ctrl/Cmd + Z 多步撤销 ｜ Esc 关闭抽屉或清空搜索",
-    ]);
+    for (const sec of tr("help.sections", { returnObjects: true })) addSection(sec.title, sec.items);
   }
 }

@@ -1,6 +1,7 @@
 // 统一弹窗组件 v5.4：时光序风格精致「新建事项」弹窗（自动伸缩备注框+浅色属性区分+多天起止日期+四象限胶囊+创建并完成）、文本输入、删除确认、清单外观选择器
 import { App, Modal, Notice, setIcon } from "obsidian";
 import { addDays, diffDays, fmtDate, humanDate, humanRepeat, parseDate, parseDateOrToday, parseSmartInput, today } from "./dates";
+import { tr } from "./i18n";
 import { LIST_ICONS, PALETTE, TaskStore } from "./store";
 
 export function isImeEvent(ev: KeyboardEvent): boolean {
@@ -37,9 +38,9 @@ export function renderSmartPreview(container: HTMLElement, raw: string) {
   if (p.due) chips.push({ text: `📅 ${humanDate(p.due)}`, cls: "sx-chip-date" });
   if (p.time) chips.push({ text: `⏰ ${p.time}`, cls: "sx-chip-time" });
   if (p.repeat) chips.push({ text: `🔁 ${humanRepeat(p.repeat)}`, cls: "sx-chip-repeat" });
-  if (p.important && p.urgent) chips.push({ text: "重要且紧急", cls: "sx-chip-q1" });
-  else if (p.important) chips.push({ text: "重要", cls: "sx-chip-q2" });
-  else if (p.urgent) chips.push({ text: "紧急", cls: "sx-chip-q3" });
+  if (p.important && p.urgent) chips.push({ text: tr("common.importantUrgent"), cls: "sx-chip-q1" });
+  else if (p.important) chips.push({ text: tr("common.important"), cls: "sx-chip-q2" });
+  else if (p.urgent) chips.push({ text: tr("common.urgent"), cls: "sx-chip-q3" });
   for (const tag of p.tags) chips.push({ text: `#${tag}`, cls: "sx-chip-tag" });
 
   if (!chips.length) {
@@ -97,8 +98,8 @@ export class TextPromptModal extends Modal {
     });
 
     const btns = this.contentEl.createDiv("sx-modal-btns");
-    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
-    btns.createEl("button", { cls: "sx-btn-primary", text: this.opts.confirmText || "确定" }).addEventListener("click", () => void submit());
+    btns.createEl("button", { cls: "sx-btn", text: tr("common.cancel") }).addEventListener("click", () => this.close());
+    btns.createEl("button", { cls: "sx-btn-primary", text: this.opts.confirmText || tr("common.ok") }).addEventListener("click", () => void submit());
 
     window.setTimeout(() => {
       input.focus();
@@ -132,10 +133,10 @@ export class ConfirmModal extends Modal {
     this.contentEl.createDiv("sx-modal-msg").setText(this.opts.message);
 
     const btns = this.contentEl.createDiv("sx-modal-btns");
-    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
+    btns.createEl("button", { cls: "sx-btn", text: tr("common.cancel") }).addEventListener("click", () => this.close());
     const okBtn = btns.createEl("button", {
       cls: this.opts.danger ? "sx-btn sx-btn-danger-solid" : "sx-btn-primary",
-      text: this.opts.confirmText || "确定",
+      text: this.opts.confirmText || tr("common.ok"),
     });
     okBtn.addEventListener("click", () => {
       this.close();
@@ -149,6 +150,8 @@ export class ConfirmModal extends Modal {
   }
 }
 
+const colorName = (c: string): string => tr(`color.${c}`, { defaultValue: c });
+
 /** 仿时光序：清单图标与主题色自定义弹窗（含实时预览、16 图标、12 主题色） */
 export class ListAppearanceModal extends Modal {
   constructor(app: App, private store: TaskStore, private listName: string) {
@@ -158,16 +161,11 @@ export class ListAppearanceModal extends Modal {
   onOpen() {
     this.contentEl.empty();
     this.contentEl.classList.add("sx-modal", "sx-appear-modal");
-    this.titleEl.setText("清单外观");
+    this.titleEl.setText(tr("modal.listAppearance"));
 
     let selColor = this.store.colorOf(this.listName);
     let selIcon = this.store.iconOf(this.listName);
 
-    const colorNames: Record<string, string> = {
-      blue: "湖蓝", green: "翠绿", purple: "紫罗兰", orange: "暖橙",
-      teal: "青碧", rose: "玫红", indigo: "靛蓝", amber: "琥珀",
-      pink: "樱粉", sky: "天青", emerald: "森绿", slate: "雅灰",
-    };
 
     const preview = this.contentEl.createDiv("sx-appear-preview");
     const renderPreview = () => {
@@ -176,18 +174,19 @@ export class ListAppearanceModal extends Modal {
       setIcon(badge, selIcon);
       const info = preview.createDiv("sx-appear-info");
       info.createDiv("sx-appear-name").setText(this.listName);
-      info.createDiv("sx-appear-sub").setText(`主题色：${colorNames[selColor] || selColor}`);
+      info.createDiv("sx-appear-sub").setText(tr("modal.colorLabel", { color: colorName(selColor) }));
     };
     renderPreview();
 
-    this.contentEl.createDiv("sx-appear-sec-title").setText("主题色");
+    this.contentEl.createDiv("sx-appear-sec-title").setText(tr("modal.color"));
     const colorGrid = this.contentEl.createDiv("sx-appear-colors");
     const colorBtns: { c: string; el: HTMLButtonElement }[] = [];
     for (const c of PALETTE) {
       const taken = this.store.lists.filter((l) => l.name !== this.listName && this.store.colorOf(l.name) === c).map((l) => l.name);
+      const takenNames = taken.join(tr("common.listSeparator"));
       const b = colorGrid.createEl("button", {
         cls: "sx-appear-swatch c-" + c + (c === selColor ? " is-on" : ""),
-        title: (colorNames[c] || c) + (taken.length ? `（已用于「${taken.join("、")}」）` : ""),
+        title: colorName(c) + (taken.length ? tr("modal.usedBy", { takenNames }) : ""),
       });
       b.setText(c === selColor ? "✓" : "");
       b.addEventListener("click", () => {
@@ -202,7 +201,7 @@ export class ListAppearanceModal extends Modal {
       colorBtns.push({ c, el: b });
     }
 
-    this.contentEl.createDiv("sx-appear-sec-title").setText("图标");
+    this.contentEl.createDiv("sx-appear-sec-title").setText(tr("modal.icon"));
     const iconGrid = this.contentEl.createDiv("sx-appear-icons c-" + selColor);
     const iconBtns: { id: string; el: HTMLButtonElement }[] = [];
     for (const ic of LIST_ICONS) {
@@ -220,8 +219,8 @@ export class ListAppearanceModal extends Modal {
     }
 
     const btns = this.contentEl.createDiv("sx-modal-btns");
-    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
-    btns.createEl("button", { cls: "sx-btn-primary", text: "应用" }).addEventListener("click", () => {
+    btns.createEl("button", { cls: "sx-btn", text: tr("common.cancel") }).addEventListener("click", () => this.close());
+    btns.createEl("button", { cls: "sx-btn-primary", text: tr("modal.apply") }).addEventListener("click", () => {
       void (async () => {
         await this.store.setListAppearance(this.listName, selColor, selIcon);
         this.close();
@@ -257,7 +256,7 @@ export class AddTaskModal extends Modal {
   onOpen() {
     this.contentEl.empty();
     this.contentEl.classList.add("sx-modal", "sx-addmodal");
-    this.titleEl.setText("新建事项");
+    this.titleEl.setText(tr("common.newTask"));
 
     // 1. 标题与自适应高度备注输入卡片（无干扰极简输入）
     const editorCard = this.contentEl.createDiv("sx-add-editor-card");
@@ -272,7 +271,7 @@ export class AddTaskModal extends Modal {
 
     const noteArea = editorCard.createEl("textarea", {
       cls: "sx-add-note-inp sx-auto-ta",
-      placeholder: "备注（可选）",
+      placeholder: tr("modal.noteOptional"),
     });
     noteArea.rows = 1;
     noteArea.addEventListener("input", () => autoSizeTextarea(noteArea, 34, 220));
@@ -290,37 +289,37 @@ export class AddTaskModal extends Modal {
 
     const dateSection = this.contentEl.createDiv("sx-add-sec sx-prop-group sx-prop-date");
     const dateHead = dateSection.createDiv("sx-add-sec-head");
-    dateHead.createDiv("sx-add-sec-lbl").setText("日期与持续天数");
+    dateHead.createDiv("sx-add-sec-lbl").setText(tr("modal.dateDuration"));
     const spanBadge = dateHead.createSpan("sx-add-span-badge sx-hidden");
 
     const quickDates = dateSection.createDiv("sx-add-pills");
     const datePresets = [
-      { label: "今天", val: nowStr },
-      { label: "明天", val: tmrStr },
-      { label: "后天", val: afterTmrStr },
-      { label: "下周一", val: nextMonStr },
-      { label: "无日期", val: "" },
+      { label: tr("common.today"), val: nowStr },
+      { label: tr("common.tomorrow"), val: tmrStr },
+      { label: tr("common.in2Days"), val: afterTmrStr },
+      { label: tr("modal.nextMonday"), val: nextMonStr },
+      { label: tr("common.noDate"), val: "" },
     ];
     const presetBtns: { val: string; el: HTMLButtonElement }[] = [];
 
     const dtRow = dateSection.createDiv("sx-add-row sx-add-date-grid");
     const startCol = dtRow.createDiv("sx-add-field-col");
-    startCol.createSpan("sx-add-field-cap").setText("开始日期（多天可选）");
+    startCol.createSpan("sx-add-field-cap").setText(tr("common.startDateOptionalMultiDay"));
     const startInput = startCol.createEl("input", { cls: "sx-add-field sx-field-date", type: "date", value: curStartDate });
 
     const dueCol = dtRow.createDiv("sx-add-field-col");
-    dueCol.createSpan("sx-add-field-cap").setText("截止日期");
+    dueCol.createSpan("sx-add-field-cap").setText(tr("common.dueDate"));
     const dueInput = dueCol.createEl("input", { cls: "sx-add-field sx-field-date", type: "date", value: curDate });
 
     const timeCol = dtRow.createDiv("sx-add-field-col sx-add-time-col");
-    timeCol.createSpan("sx-add-field-cap").setText("时间（可选）");
+    timeCol.createSpan("sx-add-field-cap").setText(tr("modal.timeOptional"));
     const timeInput = timeCol.createEl("input", { cls: "sx-add-field sx-field-date", type: "time", value: this.opts.timeStr || "" });
 
     const syncDateUi = () => {
       for (const p of presetBtns) p.el.toggleClass("is-on", !curStartDate && p.val === curDate);
       if (curStartDate && curDate && curStartDate < curDate) {
         const days = diffDays(curStartDate, curDate) + 1;
-        spanBadge.setText(`持续 ${days} 天`);
+        spanBadge.setText(tr("common.durationDays", { days }));
         spanBadge.removeClass("sx-hidden");
       } else {
         spanBadge.addClass("sx-hidden");
@@ -359,13 +358,13 @@ export class AddTaskModal extends Modal {
     let urgent = !!this.opts.urgent;
 
     const priSection = this.contentEl.createDiv("sx-add-sec");
-    priSection.createDiv("sx-add-sec-lbl").setText("优先级");
+    priSection.createDiv("sx-add-sec-lbl").setText(tr("common.priority"));
     const priPills = priSection.createDiv("sx-add-pills");
     const priOpts = [
-      { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
-      { label: "重要", imp: true, urg: false, cls: "is-q2" },
-      { label: "紧急", imp: false, urg: true, cls: "is-q3" },
-      { label: "普通", imp: false, urg: false, cls: "is-q4" },
+      { label: tr("common.importantUrgent"), imp: true, urg: true, cls: "is-q1" },
+      { label: tr("common.important"), imp: true, urg: false, cls: "is-q2" },
+      { label: tr("common.urgent"), imp: false, urg: true, cls: "is-q3" },
+      { label: tr("common.normal"), imp: false, urg: false, cls: "is-q4" },
     ];
     const priBtns: { imp: boolean; urg: boolean; el: HTMLButtonElement }[] = [];
     const syncPri = () => {
@@ -386,7 +385,7 @@ export class AddTaskModal extends Modal {
 
     // 4. 清单（跟随清单主题色）· 重复（浅紫）· 标签（浅青）
     const metaSection = this.contentEl.createDiv("sx-add-sec");
-    metaSection.createDiv("sx-add-sec-lbl").setText("清单、重复与标签");
+    metaSection.createDiv("sx-add-sec-lbl").setText(tr("modal.listRepeatTags"));
     const metaRow = metaSection.createDiv("sx-add-row");
 
     const initListName =
@@ -407,7 +406,7 @@ export class AddTaskModal extends Modal {
     const rep = metaRow.createEl("select", { cls: "sx-add-field sx-field-repeat" });
     const repOpts = ["", "every day", "every weekday", "every week", "every month", "every year"];
     for (const o of repOpts) {
-      const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" });
+      const opt = rep.createEl("option", { text: o ? humanRepeat(o) : tr("common.noRepeat") });
       opt.value = o;
     }
     if (this.opts.repeat && repOpts.includes(this.opts.repeat)) rep.value = this.opts.repeat;
@@ -415,7 +414,7 @@ export class AddTaskModal extends Modal {
     const tagInp = metaRow.createEl("input", {
       cls: "sx-add-field sx-add-tag-inp sx-field-tag",
       type: "text",
-      placeholder: "#标签",
+      placeholder: tr("modal.tagPlaceholder"),
       value: this.opts.defaultTag ? `#${this.opts.defaultTag}` : "",
     });
 
@@ -452,7 +451,7 @@ export class AddTaskModal extends Modal {
         status: markDone ? "x" : " ",
         completedAt: markDone ? (finalDue || today()) : null,
       });
-      new Notice(markDone ? `已补录完成事项到「${listName}」` : `已添加到「${listName}」`);
+      new Notice(markDone ? tr("modal.addedCompletedTaskTo", { listName }) : tr("modal.addedTo", { listName }));
       this.close();
       this.opts.onDone?.(listName);
     };
@@ -475,9 +474,9 @@ export class AddTaskModal extends Modal {
     });
 
     const btns = this.contentEl.createDiv("sx-modal-btns sx-add-btns");
-    btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
-    btns.createEl("button", { cls: "sx-btn sx-btn-done-add", text: "✓ 创建并完成" }).addEventListener("click", () => void submit(true));
-    btns.createEl("button", { cls: "sx-btn-primary", text: "创建事项" }).addEventListener("click", () => void submit(false));
+    btns.createEl("button", { cls: "sx-btn", text: tr("common.cancel") }).addEventListener("click", () => this.close());
+    btns.createEl("button", { cls: "sx-btn sx-btn-done-add", text: tr("modal.createAsDone") }).addEventListener("click", () => void submit(true));
+    btns.createEl("button", { cls: "sx-btn-primary", text: tr("modal.createTask") }).addEventListener("click", () => void submit(false));
 
     window.setTimeout(() => input.focus(), 30);
   }

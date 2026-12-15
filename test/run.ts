@@ -1,7 +1,9 @@
-import { parseSmartInput, nextOccurrence, humanRepeat, overdueDays } from "../src/dates";
+import { parseSmartInput, nextOccurrence, humanRepeat, humanDate, overdueDays, canonicalRepeat } from "../src/dates";
+import { resolveLang, setLang } from "../src/i18n";
 import { parseMarkdown, serializeTasks } from "../src/store";
 
 const NOW = "2026-12-05"; // 周六
+setLang("zh");
 const assert = (cond: boolean, msg: string) => {
   if (!cond) {
     console.error("FAIL:", msg);
@@ -63,3 +65,33 @@ assert(p.title === "版本 1.2.3 发布" && p.time === null, "版本号不误判
 const a = parseMarkdown("- [ ] A\n  - [ ] A1", "3:");
 const b = parseMarkdown("- [ ] B", "7:");
 assert(a[0].id === "3:0" && a[0].children[0].id === "3:1" && b[0].id === "7:0", "跨清单 id 唯一");
+
+// ---- 界面语言：中文界面仅用于 zh*，其余语言回退英文 ----
+assert(resolveLang("zh") === "zh" && resolveLang("zh-TW") === "zh", "zh / zh-TW → 中文");
+assert(resolveLang(null) === "en" && resolveLang("en") === "en", "未设置 / en → 英文");
+assert(resolveLang("de") === "en" && resolveLang("ja") === "en" && resolveLang("fr") === "en", "不支持的语言 → 英文");
+assert(canonicalRepeat("every 1 week") === "every week" && canonicalRepeat("every 2 weeks") === null, "canonicalRepeat");
+setLang("en");
+assert(humanRepeat("every weekday") === "Every weekday", humanRepeat("every weekday"));
+assert(humanRepeat("every month") === "Monthly" && humanRepeat("every 3 days") === "Every 3 days", "英文重复规则");
+assert(humanDate("2026-12-06", NOW) === "Tomorrow" && humanDate("2026-12-19", NOW) === "12/19 Sat", humanDate("2026-12-19", NOW));
+setLang("zh");
+assert(humanDate("2026-12-06", NOW) === "明天", "中文 humanDate");
+
+// ---- i18next 资源：中英文键一致、插值与复数 ----
+import en from "../src/locales/en.json";
+import zh from "../src/locales/zh.json";
+import { tr } from "../src/i18n";
+const flatKeys = (o: any, pre = ""): string[] =>
+  Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flatKeys(v, `${pre}${k}.`) : [`${pre}${k}`.replace(/_(one|other)$/, "")]));
+const enKeys = new Set(flatKeys(en));
+const zhKeys = new Set(flatKeys(zh));
+const missingZh = [...enKeys].filter((k) => !zhKeys.has(k));
+const extraZh = [...zhKeys].filter((k) => !enKeys.has(k));
+assert(!missingZh.length && !extraZh.length, `中英文键一致 (缺 ${missingZh.join(",")} 多 ${extraZh.join(",")})`);
+setLang("en");
+assert(tr("view.matchedTasks", { count: 1 }) === "1 task" && tr("view.matchedTasks", { count: 3 }) === "3 tasks", tr("view.matchedTasks", { count: 3 }));
+assert(tr("common.newTaskIn", { name: "<Inbox>" }) === 'New task in "<Inbox>"', "插值不做 HTML 转义");
+setLang("zh");
+assert(tr("view.matchedTasks", { count: 3 }) === "共 3 项", tr("view.matchedTasks", { count: 3 }));
+assert(humanRepeat("every 2 weeks") === "每2周" && humanRepeat("every year") === "每年", "中文重复规则");
