@@ -5623,3 +5623,14 @@
 .sx-detail .sx-detail-btns button.sx-btn-primary:not(.clickable-icon):focus {
   box-shadow: var(--sx-focus-glow-filled) !important;
 }
+
+/* 深色主题下拉框：原生下拉列表使用深色配色，选项文字保持可读 */
+.theme-dark .modal .sx-modal select,
+.theme-dark .sx-detail select {
+  color-scheme: dark;
+}
+.theme-dark .modal .sx-modal select option,
+.theme-dark .sx-detail select option {
+  background-color: var(--background-secondary, #1e2028);
+  color: var(--text-normal, #e5e7eb);
+}
