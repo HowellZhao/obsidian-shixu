@@ -61,7 +61,7 @@
     "newTaskIn": "在「{{name}}」新建事项",
     "newTaskOn": "在 {{d}} 新建事项",
     "nextDay": "后一天",
-    "noCompletedTasks": "暂无已完成或失败的事项",
+    "noCompletedTasks": "暂无已完成事项",
     "noDate": "无日期",
     "noRepeat": "不重复",
     "noTasks": "暂无事项",

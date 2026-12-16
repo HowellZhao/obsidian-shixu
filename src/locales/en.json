@@ -61,7 +61,7 @@
     "newTaskIn": "New task in \"{{name}}\"",
     "newTaskOn": "New task on {{d}}",
     "nextDay": "Next day",
-    "noCompletedTasks": "No completed or failed tasks yet",
+    "noCompletedTasks": "No completed tasks yet",
     "noDate": "No date",
     "noRepeat": "No repeat",
     "noTasks": "No tasks",
