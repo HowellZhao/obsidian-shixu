@@ -5595,7 +5595,9 @@
 .sx-detail .sx-subtask input[type="text"]:focus,
 .sx-detail .sx-detail-listpill.sx-detail-list-picker:focus-within,
 .sx-detail .sx-sub-add-box:focus-within,
-.sx-detail .sx-detail-tags.sx-field-tag-box:focus-within {
+.sx-detail .sx-detail-tags.sx-field-tag-box:focus-within,
+.sx-root .sx-detail textarea.sx-detail-title.sx-auto-ta:focus,
+.sx-detail textarea.sx-detail-note.sx-auto-ta:focus {
   outline: none !important;
   border-color: var(--sx-focus-ring) !important;
   box-shadow: var(--sx-focus-glow) !important;
