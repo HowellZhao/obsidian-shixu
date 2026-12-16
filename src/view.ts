@@ -1732,7 +1732,9 @@ export class ShixuView extends ItemView {
             : diffDays(todayStr, d) === 2
               ? tr("common.in2Days")
               : "";
-      head.createSpan("sx-day-card-title").setText(rel ? `${rel} · ${md} ${WEEKDAYS[dateObj.getDay()]}` : `${md} ${WEEKDAYS[dateObj.getDay()]}`);
+      const dayDate = `${md} ${WEEKDAYS[dateObj.getDay()]}`;
+      const dayTitle = rel ? `${rel} · ${dayDate}` : `${dayDate}`;
+      head.createSpan("sx-day-card-title").setText(dayTitle);
       head.createSpan("sx-col-count").setText(String(openCount));
       const dayAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskOn", { d }) });
       setIcon(dayAdd, "plus");
@@ -1745,7 +1747,7 @@ export class ShixuView extends ItemView {
         const pct = Math.round((doneCount / totalCount) * 100);
         const prog = card.createDiv({
           cls: "sx-day-progress",
-          attr: { title: tr("common.tasksCompleted", { done: doneCount, count: totalCount, pct }) },
+          attr: { title: `${dayTitle} · ${tr("common.tasksCompleted", { done: doneCount, count: totalCount, pct })}` },
         });
         const bar = prog.createDiv("sx-day-progress-bar");
         bar.createDiv("sx-day-progress-fill").style.width = `${pct}%`;
