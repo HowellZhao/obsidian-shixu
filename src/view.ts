@@ -718,7 +718,14 @@ export class ShixuView extends ItemView {
       });
       left.createSpan("sx-rail-label").setText(l.name);
       const openCnt = l.tasks.filter((t) => t.status === " ").length;
-      if (openCnt > 0) item.createSpan("sx-rail-badge").setText(String(openCnt));
+      const trail = item.createSpan("sx-rail-trail");
+      if (openCnt > 0) trail.createSpan("sx-rail-badge").setText(String(openCnt));
+      const moreBtn = trail.createEl("button", { cls: "sx-rail-more clickable-icon" });
+      setIcon(moreBtn, "ellipsis");
+      moreBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.openListMenu(ev, l);
+      });
 
       item.addEventListener("click", () => {
       void (async () => {
