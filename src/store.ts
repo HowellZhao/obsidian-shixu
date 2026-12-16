@@ -361,6 +361,8 @@ export interface ShixuSettings {
   boardLayout: BoardLayout;
   /** 侧边栏「我的清单」按子文件夹以树状显示（否则平铺） */
   listTreeView: boolean;
+  /** 侧边栏「标签」按 #父/子 层级以树状显示（否则平铺） */
+  tagTreeView: boolean;
   daySpan: 1 | 3 | 7;
   fieldNames: FieldNames;
   quickAddLanguages: QuickAddLang[];
@@ -388,6 +390,7 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
   listIcons: {},
   boardLayout: "list",
   listTreeView: false,
+  tagTreeView: false,
   daySpan: 3,
 };
 
