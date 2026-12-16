@@ -111,6 +111,8 @@
   padding: 12px 10px;
   gap: 2px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: calc(12px - var(--scrollbar-width));
 }
 
 .sx-logo {
