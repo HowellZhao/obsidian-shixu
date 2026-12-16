@@ -785,6 +785,26 @@ export class ShixuView extends ItemView {
     }
   }
 
+  /**
+   * Adds the "+" button of a section header and a right-click menu on the header
+   * with a single "New task" item, both running `onAdd`.
+   */
+  private addSectionAddButton(head: HTMLElement, title: string, onAdd: () => void) {
+    const btn = head.createEl("button", { cls: "sx-sec-add-btn", title });
+    setIcon(btn, "plus");
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      onAdd();
+    });
+    head.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const menu = new Menu();
+      menu.addItem((m) => m.setTitle(tr("common.newTask")).setIcon("plus").onClick(onAdd));
+      menu.showAtMouseEvent(ev);
+    });
+  }
+
   private openListMenu(ev: MouseEvent, l: ListInfo) {
     const menu = new Menu();
     menu.addItem((m) => m.setTitle(tr("common.newTask")).setIcon("plus").onClick(() => this.openContextAddModal({ defaultList: l.name })));
@@ -1540,12 +1560,9 @@ export class ShixuView extends ItemView {
       head.createSpan("sx-col-name").setText(l.name);
       head.createSpan("sx-col-count").setText(String(openCount));
 
-      const addSecBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskIn", { name: l.name }) });
-      setIcon(addSecBtn, "plus");
-      addSecBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.openContextAddModal({ defaultList: l.name });
-      });
+      this.addSectionAddButton(head, tr("common.newTaskIn", { name: l.name }), () =>
+        this.openContextAddModal({ defaultList: l.name })
+      );
 
       const more = head.createSpan("sx-col-more");
       setIcon(more, "ellipsis");
@@ -1628,12 +1645,9 @@ export class ShixuView extends ItemView {
       const ordered = this.sortRows(l.tasks.map((task) => ({ list: l, task }))).filter((r) => this.visibleInBoard(r.task));
       head.createSpan("sx-col-count").setText(String(ordered.filter((r) => r.task.status === " ").length));
 
-      const addColBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskIn", { name: l.name }) });
-      setIcon(addColBtn, "plus");
-      addColBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.openContextAddModal({ defaultList: l.name });
-      });
+      this.addSectionAddButton(head, tr("common.newTaskIn", { name: l.name }), () =>
+        this.openContextAddModal({ defaultList: l.name })
+      );
 
       const more = head.createSpan("sx-col-more");
       setIcon(more, "ellipsis");
@@ -1742,12 +1756,9 @@ export class ShixuView extends ItemView {
               : "";
       head.createSpan("sx-day-card-title").setText(rel ? `${rel} · ${md} ${WEEKDAYS[dateObj.getDay()]}` : `${md} ${WEEKDAYS[dateObj.getDay()]}`);
       head.createSpan("sx-col-count").setText(String(openCount));
-      const dayAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskOn", { d }) });
-      setIcon(dayAdd, "plus");
-      dayAdd.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.openContextAddModal({ dateStr: d });
-      });
+      this.addSectionAddButton(head, tr("common.newTaskOn", { d }), () =>
+        this.openContextAddModal({ dateStr: d })
+      );
 
       if (i === 0 && totalCount > 0) {
         const pct = Math.round((doneCount / totalCount) * 100);
@@ -1801,12 +1812,9 @@ export class ShixuView extends ItemView {
       const md = fmtMonthDay(dateObj);
       head.createSpan("sx-day-card-title").setText(`${WEEKDAYS[dateObj.getDay()]} · ${md}${isToday ? tr("view.todaySuffix") : ""}`);
       head.createSpan("sx-col-count").setText(String(openCount));
-      const wkAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskOn", { d }) });
-      setIcon(wkAdd, "plus");
-      wkAdd.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.openContextAddModal({ dateStr: d });
-      });
+      this.addSectionAddButton(head, tr("common.newTaskOn", { d }), () =>
+        this.openContextAddModal({ dateStr: d })
+      );
 
       const body = card.createDiv("sx-day-card-body");
       if (!sorted.length) body.createDiv("sx-empty sx-empty-compact").setText(tr("common.noTasks"));
@@ -1962,12 +1970,9 @@ export class ShixuView extends ItemView {
             ? tr("view.badgeOpen", { openN })
             : tr("view.free");
       head.createSpan("sx-col-count").setText(badgeText);
-      const mAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newTaskOn", { ds }) });
-      setIcon(mAdd, "plus");
-      mAdd.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.openContextAddModal({ dateStr: ds });
-      });
+      this.addSectionAddButton(head, tr("view.newTaskOn", { ds }), () =>
+        this.openContextAddModal({ dateStr: ds })
+      );
 
       const body = card.createDiv("sx-day-card-body");
       if (!rows.length) {
@@ -2147,16 +2152,14 @@ export class ShixuView extends ItemView {
       head.createSpan("sx-col-count").setText(String(sorted.filter((r) => r.task.status === " ").length));
 
       const addDefaultDate = this.quadDateFilter === "today" ? today() : this.quadDateFilter === "custom" ? this.quadCustomDate : undefined;
-      const qAddBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newTaskInQuadrant", { title: q.title }) });
-      setIcon(qAddBtn, "plus");
-      qAddBtn.addEventListener("click", () => {
+      this.addSectionAddButton(head, tr("view.newTaskInQuadrant", { title: q.title }), () =>
         this.openContextAddModal({
           dateStr: addDefaultDate,
           important: q.imp,
           urgent: q.urg,
           defaultList: this.quadListFilter || null,
-        });
-      });
+        })
+      );
 
       const zoomBtn = head.createEl("button", { cls: "sx-icon-btn sx-quad-zoom", title: this.expandedQuad ? tr("view.backTo2x2") : tr("view.focusThisQuadrant") });
       setIcon(zoomBtn, this.expandedQuad ? "minimize-2" : "maximize-2");
@@ -2206,11 +2209,9 @@ export class ShixuView extends ItemView {
       head.createSpan("sx-col-count").setText(String(b.items.filter((x) => x.task.status === " ").length));
 
       if (b.key !== "custom") {
-        const repAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newRecurringTask", { label: b.label }) });
-        setIcon(repAdd, "plus");
-        repAdd.addEventListener("click", () => {
-          this.openContextAddModal({ dateStr: today(), repeat: b.key });
-        });
+        this.addSectionAddButton(head, tr("view.newRecurringTask", { label: b.label }), () =>
+          this.openContextAddModal({ dateStr: today(), repeat: b.key })
+        );
       }
 
       const body = col.createDiv("sx-col-body");
