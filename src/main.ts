@@ -10,6 +10,7 @@ import {
   SortMode,
   TaskStore,
   getFieldNames,
+  NAMED_FIELDS,
   isValidFieldName,
   resolveInitialSettings,
   setFieldNames,
@@ -265,6 +266,7 @@ class ShixuSettingTab extends PluginSettingTab {
       { key: "important", name: tr("settings.fieldImportant"), desc: tr("settings.fieldImportantDesc") },
       { key: "urgent", name: tr("settings.fieldUrgent"), desc: tr("settings.fieldUrgentDesc") },
       { key: "postponed", name: tr("settings.fieldPostponed"), desc: tr("settings.fieldPostponedDesc") },
+      { key: "order", name: tr("settings.fieldOrder"), desc: tr("settings.fieldOrderDesc") },
       { key: "yes", name: tr("settings.fieldYes"), desc: tr("settings.fieldYesDesc") },
     ];
     for (const row of rows) {
@@ -289,7 +291,7 @@ class ShixuSettingTab extends PluginSettingTab {
       return;
     }
     const next: FieldNames = { ...current, [key]: value };
-    const names = [next.important, next.urgent, next.postponed].map((n) => n.toLowerCase());
+    const names = NAMED_FIELDS.map((k) => next[k].toLowerCase());
     if (!isValidFieldName(value) || new Set(names).size !== names.length) {
       new Notice(tr("settings.fieldInvalid"));
       input.value = current[key];

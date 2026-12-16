@@ -130,6 +130,7 @@
   "defaults": {
     "fields": {
       "important": "重要",
+      "order": "排序",
       "postponed": "顺延",
       "urgent": "紧急",
       "yes": "是"
@@ -225,6 +226,8 @@
     "fieldImportant": "“重要”字段名",
     "fieldImportantDesc": "标记事项为重要（四象限 Ⅰ、Ⅱ），写作 [字段名::是]。",
     "fieldInvalid": "字段名不能为空、不能互相重复，且不能包含 [、] 或 ::",
+    "fieldOrder": "“排序”字段名",
+    "fieldOrderDesc": "手动排序时事项在「我的一天」与「我的一周」当天中的位置，在当天内拖拽事项时自动更新。写作 [字段名::2]。",
     "fieldPostponed": "“顺延天数”字段名",
     "fieldPostponedDesc": "过期事项已被自动顺延的天数，写作 [字段名::3]。",
     "fieldUrgent": "“紧急”字段名",

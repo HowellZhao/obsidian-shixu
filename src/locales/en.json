@@ -130,6 +130,7 @@
   "defaults": {
     "fields": {
       "important": "important",
+      "order": "order",
       "postponed": "postponed",
       "urgent": "urgent",
       "yes": "yes"
@@ -225,6 +226,8 @@
     "fieldImportant": "Important field",
     "fieldImportantDesc": "Marks a task as important (matrix quadrants Ⅰ and Ⅱ). Written as [name::yes].",
     "fieldInvalid": "Field names must not be empty, must differ from each other and must not contain [, ] or ::",
+    "fieldOrder": "Order field",
+    "fieldOrderDesc": "Position of a task within a day in \"My day\" and \"My week\" with manual sorting, updated when you drag tasks within a day. Written as [name::2].",
     "fieldPostponed": "Postponed days field",
     "fieldPostponedDesc": "How many days an overdue task has been auto-postponed. Written as [name::3].",
     "fieldUrgent": "Urgent field",

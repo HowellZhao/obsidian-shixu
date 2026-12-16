@@ -18,6 +18,8 @@ export interface TaskNode {
   urgent: boolean;
   completedAt: string | null;
   postponed: number;
+  /** 日视图中的手动排序序号（`[order::3]`），未拖拽排序过的事项为 null */
+  order: number | null;
   tags: string[];
   note: string[];
   children: TaskNode[];
@@ -55,20 +57,25 @@ export interface FieldNames {
   important: string;
   urgent: string;
   postponed: string;
+  order: string;
   yes: string;
 }
 
 /** 旧版本固定使用的中文字段名 */
-export const LEGACY_FIELD_NAMES: FieldNames = { important: "重要", urgent: "紧急", postponed: "顺延", yes: "是" };
+export const LEGACY_FIELD_NAMES: FieldNames = { important: "重要", urgent: "紧急", postponed: "顺延", order: "排序", yes: "是" };
+/** 内置的英文字段名 */
+export const ENGLISH_FIELD_NAMES: FieldNames = { important: "important", urgent: "urgent", postponed: "postponed", order: "order", yes: "yes" };
+/** 以名称命名任务属性的字段（不含“是”的写法），名称不得互相重复 */
+export const NAMED_FIELDS = ["important", "urgent", "postponed", "order"] as const;
 /** 内置的中英文字段名：无论当前设置为何，解析时始终识别，避免改名或切换语言后丢失已有标记 */
-const BUILTIN_FIELD_NAMES: FieldNames[] = [LEGACY_FIELD_NAMES, { important: "important", urgent: "urgent", postponed: "postponed", yes: "yes" }];
+const BUILTIN_FIELD_NAMES: FieldNames[] = [LEGACY_FIELD_NAMES, ENGLISH_FIELD_NAMES];
 const BUILTIN_YES = ["是", "true", "yes", "1"];
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
 
 let fieldNames: FieldNames = { ...LEGACY_FIELD_NAMES };
-let fieldRe = { important: /$^/g, urgent: /$^/g, postponed: /$^/ };
+let fieldRe = { important: /$^/g, urgent: /$^/g, postponed: /$^/, order: /$^/ };
 
 function buildFieldRegexes() {
   const yes = uniq([fieldNames.yes, ...BUILTIN_YES]).map(escapeRe).join("|");
@@ -77,6 +84,7 @@ function buildFieldRegexes() {
     important: new RegExp(`\\[(?:${names("important")})::\\s*(?:${yes})\\s*\\]`, "gi"),
     urgent: new RegExp(`\\[(?:${names("urgent")})::\\s*(?:${yes})\\s*\\]`, "gi"),
     postponed: new RegExp(`\\[(?:${names("postponed")})::\\s*(\\d+)\\s*\\]`, "i"),
+    order: new RegExp(`\\[(?:${names("order")})::\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\]`, "i"),
   };
 }
 buildFieldRegexes();
@@ -113,6 +121,7 @@ export function blankNode(): TaskNode {
     urgent: false,
     completedAt: null,
     postponed: 0,
+    order: null,
     tags: [],
     note: [],
     children: [],
@@ -148,6 +157,13 @@ export function parseTaskLine(line: string): TaskNode | null {
   if (pm) {
     node.postponed = Number(pm[1]) || 0;
     rest = rest.replace(pm[0], "");
+  }
+
+  const om = fieldRe.order.exec(rest);
+  if (om) {
+    const n = Number(om[1]);
+    node.order = Number.isFinite(n) ? n : null;
+    rest = rest.replace(om[0], "");
   }
 
   const sm = /🛫\s*(\d{4}-\d{1,2}-\d{1,2})/.exec(rest);
@@ -221,6 +237,7 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.important) s += ` [${fieldNames.important}::${fieldNames.yes}]`;
   if (t.urgent) s += ` [${fieldNames.urgent}::${fieldNames.yes}]`;
   if (t.postponed > 0) s += ` [${fieldNames.postponed}::${t.postponed}]`;
+  if (t.order !== null && t.order !== undefined) s += ` [${fieldNames.order}::${t.order}]`;
   if (t.completedAt) s += ` ${t.status === "-" ? "❌" : "✅"} ${t.completedAt}`;
   const lines = [s];
   for (const n of t.note) lines.push(`${pad}  > ${n}`);
@@ -344,6 +361,7 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
     important: tr("defaults.fields.important"),
     urgent: tr("defaults.fields.urgent"),
     postponed: tr("defaults.fields.postponed"),
+    order: tr("defaults.fields.order"),
     yes: tr("defaults.fields.yes"),
   },
   quickAddLanguages: [...QUICK_ADD_LANGS],
@@ -398,6 +416,24 @@ export function smartSort<T extends { task: TaskNode }>(rows: T[], mode: SortMod
   });
 }
 
+/**
+ * 日视图的手动排序：未完成在前；其中带 `[order::n]` 的事项按序号排列，
+ * 没有序号的事项排在其后并保持原有顺序（清单顺序与文件内顺序）。
+ */
+export function sortByDayOrder<T extends { task: TaskNode }>(rows: T[]): T[] {
+  const key = (t: TaskNode) => (t.order === null || t.order === undefined ? Infinity : t.order);
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => {
+      const sa = a.r.task.status === " " ? 0 : 1, sb = b.r.task.status === " " ? 0 : 1;
+      if (sa !== sb) return sa - sb;
+      const oa = key(a.r.task), ob = key(b.r.task);
+      if (oa !== ob) return oa < ob ? -1 : 1;
+      return a.i - b.i;
+    })
+    .map((x) => x.r);
+}
+
 /** 12 色精致清单主题调色板（仿时光序） */
 export const PALETTE = ["blue", "green", "purple", "orange", "teal", "rose", "indigo", "amber", "pink", "sky", "emerald", "slate"];
 
@@ -449,13 +485,28 @@ export async function resolveInitialSettings(
   }
   const existingInstall = Object.keys(saved).length > 0 || legacyFolderFound;
   const savedNames: Partial<FieldNames> = saved.fieldNames || {};
-  const complete = (["important", "urgent", "postponed", "yes"] as const).every((k) => savedNames[k] && isValidFieldName(savedNames[k]));
+  const complete = ([...NAMED_FIELDS, "yes"] as const).every((k) => savedNames[k] && isValidFieldName(savedNames[k]));
   if (!complete) {
-    const base = existingInstall ? LEGACY_FIELD_NAMES : DEFAULT_SETTINGS.fieldNames;
+    // 已保存过字段名（如新增 order 字段前的版本）：缺失的字段按已保存的“是”的写法选择内置的中文或英文名称
+    const savedBuiltin = BUILTIN_FIELD_NAMES.find((f) => savedNames.yes === f.yes);
+    const base = savedBuiltin
+      ? savedBuiltin
+      : Object.keys(savedNames).length || !existingInstall
+        ? DEFAULT_SETTINGS.fieldNames
+        : LEGACY_FIELD_NAMES;
     const merged = { ...base };
     for (const k of Object.keys(base) as (keyof FieldNames)[]) {
       const v = savedNames[k];
       if (v && isValidFieldName(v)) merged[k] = v;
+    }
+    // 补全的名称与已保存的名称重复时退回另一套内置名称
+    for (const k of NAMED_FIELDS) {
+      if (savedNames[k]) continue;
+      const taken = NAMED_FIELDS.filter((o) => o !== k).map((o) => merged[o].toLowerCase());
+      if (taken.includes(merged[k].toLowerCase())) {
+        const alt = BUILTIN_FIELD_NAMES.map((f) => f[k]).find((n) => !taken.includes(n.toLowerCase()));
+        if (alt) merged[k] = alt;
+      }
     }
     out.fieldNames = merged;
   }
@@ -991,6 +1042,33 @@ export class TaskStore extends Events {
     return detached.id;
   }
 
+  /**
+   * 日视图手动排序：把 `id` 移到 `beforeId` 之前（`beforeId` 为空则移到末尾），
+   * 然后按新顺序把 `dayIds` 中的事项依次编号为 1..n，写入 `[order::n]` 字段。
+   * 只重写序号发生变化的事项所在的清单，整个操作可一步撤销。
+   */
+  async reorderDay(dayIds: string[], id: string, beforeId: string | null): Promise<boolean> {
+    if (id === beforeId || !dayIds.includes(id)) return false;
+    const ids = dayIds.filter((x) => x !== id);
+    const at = beforeId ? ids.indexOf(beforeId) : -1;
+    if (at >= 0) ids.splice(at, 0, id);
+    else ids.push(id);
+
+    const changes: { list: ListInfo; task: TaskNode; order: number }[] = [];
+    ids.forEach((tid, i) => {
+      const hit = this.find(tid);
+      if (hit && hit.task.order !== i + 1) changes.push({ ...hit, order: i + 1 });
+    });
+    if (!changes.length) return false;
+    const moved = this.find(id);
+    const affected = [...new Set(changes.map((c) => c.list))];
+    this.pushUndo(tr("undo.reorder", { title: moved ? moved.task.title : "" }), affected);
+    for (const c of changes) c.task.order = c.order;
+    for (const l of affected) await this.persist(l, false);
+    this.trigger("update");
+    return true;
+  }
+
   /** 为已完成的重复事项生成下一期实例（内置防重检查，避免重开再完成时重复生成） */
   private spawnNextRepeatIfNeeded(list: ListInfo, t: TaskNode) {
     if (!t.repeat) return;
@@ -1017,6 +1095,7 @@ export class TaskStore extends Events {
       repeat: t.repeat,
       important: t.important,
       urgent: t.urgent,
+      order: t.order,
       tags: [...(t.tags || [])],
       note: [...t.note],
       children: t.children.map(cloneSub),
