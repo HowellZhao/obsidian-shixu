@@ -10,6 +10,7 @@ export type BoardLayout = "list" | "kanban";
 export interface TaskNode {
   title: string;
   status: TaskStatus;
+  createdAt: string | null;
   startDate: string | null;
   due: string | null;
   time: string | null;
@@ -105,6 +106,7 @@ export function blankNode(): TaskNode {
   return {
     title: "",
     status: " ",
+    createdAt: null,
     startDate: null,
     due: null,
     time: null,
@@ -148,6 +150,13 @@ export function parseTaskLine(line: string): TaskNode | null {
   if (pm) {
     node.postponed = Number(pm[1]) || 0;
     rest = rest.replace(pm[0], "");
+  }
+
+  const crm = /➕\s*(\d{4}-\d{1,2}-\d{1,2})/.exec(rest);
+  if (crm) {
+    const p = crm[1].split("-");
+    node.createdAt = `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
+    rest = rest.replace(crm[0], "");
   }
 
   const sm = /🛫\s*(\d{4}-\d{1,2}-\d{1,2})/.exec(rest);
@@ -214,6 +223,7 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.tags && t.tags.length) {
     for (const tag of t.tags) s += ` #${tag}`;
   }
+  if (t.createdAt) s += ` ➕ ${t.createdAt}`;
   if (t.startDate) s += ` 🛫 ${t.startDate}`;
   if (t.due) s += ` 📅 ${t.due}`;
   if (t.time) s += ` ⏰ ${t.time}`;
@@ -332,6 +342,7 @@ export interface ShixuSettings {
   boardLayout: BoardLayout;
   daySpan: 1 | 3 | 7;
   fieldNames: FieldNames;
+  setCreatedDate: boolean;
   quickAddLanguages: QuickAddLang[];
 }
 
@@ -346,6 +357,7 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
     postponed: tr("defaults.fields.postponed"),
     yes: tr("defaults.fields.yes"),
   },
+  setCreatedDate: false,
   quickAddLanguages: [...QUICK_ADD_LANGS],
   defaultSection: "day",
   hideDone: false,
@@ -870,6 +882,7 @@ export class TaskStore extends Events {
       ...blankNode(),
       title: p.title,
       status: stVal,
+      createdAt: this.createdDate(),
       startDate: finalStart,
       due: finalDue,
       time: p.time ?? defaults?.time ?? null,
@@ -991,6 +1004,11 @@ export class TaskStore extends Events {
     return detached.id;
   }
 
+  /** 开启“写入创建日期”时返回今天，否则为 null */
+  private createdDate(): string | null {
+    return this.getSettings().setCreatedDate ? today() : null;
+  }
+
   /** 为已完成的重复事项生成下一期实例（内置防重检查，避免重开再完成时重复生成） */
   private spawnNextRepeatIfNeeded(list: ListInfo, t: TaskNode) {
     if (!t.repeat) return;
@@ -1002,8 +1020,10 @@ export class TaskStore extends Events {
       (x) => x !== t && x.status === " " && x.title === t.title && x.due === next && x.repeat === t.repeat
     );
     if (alreadyExists) return;
+    const createdAt = this.createdDate();
     const cloneSub = (c: TaskNode): TaskNode => ({
       ...blankNode(),
+      createdAt,
       title: c.title,
       tags: [...(c.tags || [])],
       note: [...c.note],
@@ -1011,6 +1031,7 @@ export class TaskStore extends Events {
     });
     const copy: TaskNode = {
       ...blankNode(),
+      createdAt,
       title: t.title,
       due: next,
       time: t.time,

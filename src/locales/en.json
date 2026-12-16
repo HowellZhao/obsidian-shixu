@@ -256,6 +256,8 @@
       "zh": "Chinese (中文)"
     },
     "quickAddLine": "{{label}}: {{items}}",
+    "setCreatedDate": "Set creation date on new tasks",
+    "setCreatedDateDesc": "When enabled, newly created tasks get the creation date, written before the other dates, e.g. ➕ 2026-02-08. This also applies to the next occurrence of a repeating task. Existing tasks are not changed.",
     "sortOrderDesc": "Priority first: importance/urgency, then due date. Date first: due date, then importance/urgency. Manual: drag-and-drop order.",
     "taskFolder": "Task folder",
     "taskFolderDesc": "Folder for list Markdown files; each list is one .md file"

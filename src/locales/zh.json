@@ -256,6 +256,8 @@
       "zh": "中文"
     },
     "quickAddLine": "{{label}}：{{items}}",
+    "setCreatedDate": "新建任务时写入创建日期",
+    "setCreatedDateDesc": "开启后，新建任务时会写入创建日期，位于其他日期之前，如 ➕ 2026-02-08。重复任务自动生成的下一次任务同样适用。已有任务不会被修改。",
     "sortOrderDesc": "重要优先：先重要紧急后到期日；时间优先：先到期日后重要紧急；手动排序：按拖拽顺序排列",
     "taskFolder": "事项文件夹",
     "taskFolderDesc": "存放清单 Markdown 的目录，每个清单对应一个 .md 文件"

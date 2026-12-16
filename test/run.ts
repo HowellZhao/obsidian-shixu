@@ -154,3 +154,9 @@ setQuickAddLanguages([]);
 const none2 = parseSmartInput("明天 tomorrow 15:30 12/9 #tag", NOW);
 assert(none2.title === "明天 tomorrow" && none2.time === "15:30" && none2.due === "2026-12-09" && none2.tags[0] === "tag", `全部关闭时仅识别通用格式 ${JSON.stringify(none2)}`);
 setQuickAddLanguages(["zh"]);
+
+// ---- 创建日期 ➕ ----
+const created = parseTaskLine("- [ ] C #tag ➕ 2026-02-08 🛫 2026-02-09 📅 2026-02-10");
+assert(created!.createdAt === "2026-02-08" && created!.startDate === "2026-02-09" && created!.title === "C", `解析创建日期 ${JSON.stringify(created)}`);
+assert(serializeTask(created!) === "- [ ] C #tag ➕ 2026-02-08 🛫 2026-02-09 📅 2026-02-10", `创建日期写在其他日期之前 ${serializeTask(created!)}`);
+assert(parseTaskLine("- [ ] D ➕2026-02-08")!.createdAt === "2026-02-08", "识别不带空格的 ➕ 日期");

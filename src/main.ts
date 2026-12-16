@@ -242,6 +242,17 @@ class ShixuSettingTab extends PluginSettingTab {
         });
       });
 
+    new Setting(containerEl)
+      .setName(tr("settings.setCreatedDate"))
+      .setDesc(tr("settings.setCreatedDateDesc"))
+      .addToggle((toggle) => {
+        toggle.setValue(this.plugin.settings.setCreatedDate);
+        toggle.onChange((v) => {
+          this.plugin.settings.setCreatedDate = v;
+          void this.plugin.saveSettings();
+        });
+      });
+
     this.displayFieldSettings(containerEl);
     this.displayKeywordSettings(containerEl);
 
