@@ -3297,6 +3297,28 @@ export class ShixuView extends ItemView {
       }
     });
 
+    // 键盘保存：单行输入框中按 Enter 提交该字段；任意位置 Ctrl/Cmd+Enter 保存，Ctrl/Cmd+Shift+Enter 保存并完成
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" || isImeEvent(ev) || ev.altKey) return;
+      const target = ev.target as HTMLElement;
+      if (!(ev.ctrlKey || ev.metaKey)) {
+        if (ev.shiftKey || !(target instanceof HTMLInputElement)) return;
+        if (!["text", "date", "time"].includes(target.type)) return;
+        if (target.matches(".sx-sub-add, .sx-tag-input")) return;
+        ev.preventDefault();
+        target.blur();
+        return;
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && el.contains(active) && active.matches("input, textarea")) active.blur();
+      const markDone = ev.shiftKey;
+      void this.flushPendingEdits().then(() => {
+        if (markDone && t.status === " ") void this.store.toggle(t.id);
+      });
+    });
+
     const btns = el.createDiv("sx-detail-btns");
     btns.createEl("button", { cls: "sx-btn-primary", text: t.status === " " ? "完成" : "重新打开" }).addEventListener("click", () => void this.store.toggle(t.id));
     if (t.status === " ") btns.createEl("button", { cls: "sx-btn", text: "失败" }).addEventListener("click", () => void this.store.toggle(t.id, true));
