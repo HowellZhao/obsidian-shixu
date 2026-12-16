@@ -1671,6 +1671,11 @@ export class ShixuView extends ItemView {
       setIcon(ic, this.store.iconOf(l.name));
       head.createSpan("sx-col-name").setText(l.name);
       head.createSpan("sx-col-count").setText(String(rows.filter((r) => r.task.status === " ").length));
+      head.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.openListMenu(ev, l);
+      });
 
       const body = sec.createDiv("sx-list-sec-body");
       this.renderTaskGroup(body, rows, `undated:${l.name}`, l.name);
