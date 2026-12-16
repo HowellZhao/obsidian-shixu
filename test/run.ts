@@ -1,5 +1,5 @@
 import { parseSmartInput, nextOccurrence, humanRepeat, overdueDays } from "../src/dates";
-import { parseMarkdown, serializeTasks } from "../src/store";
+import { parseMarkdown, serializeTasks, isTaskLine } from "../src/store";
 
 const NOW = "2026-12-05"; // 周六
 const assert = (cond: boolean, msg: string) => {
@@ -63,3 +63,11 @@ assert(p.title === "版本 1.2.3 发布" && p.time === null, "版本号不误判
 const a = parseMarkdown("- [ ] A\n  - [ ] A1", "3:");
 const b = parseMarkdown("- [ ] B", "7:");
 assert(a[0].id === "3:0" && a[0].children[0].id === "3:1" && b[0].id === "7:0", "跨清单 id 唯一");
+
+// ---- 水平分隔线不应解析为任务 ----
+const hr = parseMarkdown("- [ ] A\n---\n- [ ] B\n***\n- - -\n___\n  ---\n-----");
+assert(hr.length === 2 && hr[0].title === "A" && hr[1].title === "B", `水平分隔线不是任务 (${hr.map((x: any) => x.title).join("|")})`);
+const hr2 = parseMarkdown("- [ ] A\n  - [ ] A1\n---\n- B\n-[x] C");
+assert(hr2.length === 3 && hr2[0].children.length === 1 && hr2[1].title === "B" && hr2[2].status === "x", "分隔线不影响普通列表项");
+assert(parseMarkdown("-foo").length === 0, "-foo 不是列表项");
+assert(!isTaskLine("---") && !isTaskLine("- - -") && isTaskLine("- [ ] x") && isTaskLine("- x"), "isTaskLine");
