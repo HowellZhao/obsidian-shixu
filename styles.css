@@ -1286,6 +1286,62 @@
   color: var(--sx-meta-ink);
   white-space: nowrap;
 }
+.sx-day-progress.is-clickable {
+  cursor: pointer;
+}
+.sx-day-progress.is-clickable:hover {
+  background: color-mix(in srgb, var(--sx-bg) 25%, var(--sx-card));
+}
+.sx-day-done-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 14px 8px;
+  border-bottom: 1px solid var(--sx-border);
+  background: color-mix(in srgb, var(--sx-bg) 45%, var(--sx-card));
+  max-height: 220px;
+  overflow-y: auto;
+}
+.sx-day-done-list.is-hidden {
+  display: none;
+}
+.sx-day-done-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sx-meta-ink);
+}
+.sx-day-done-ic {
+  display: inline-flex;
+  flex: none;
+  color: #22c55e;
+}
+.sx-day-done-ic svg {
+  width: 12px;
+  height: 12px;
+}
+.sx-day-done-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--sx-meta-ink) 50%, transparent);
+}
+.sx-day-done-list-name {
+  flex: none;
+  font-size: 10.5px;
+  opacity: 0.75;
+}
+.sx-day-done-empty {
+  font-size: 11.5px;
+  color: var(--sx-meta-ink);
+  opacity: 0.8;
+}
 
 /* ---------- 我的一月 ---------- */
 .sx-month {

@@ -145,6 +145,7 @@ export class ShixuView extends ItemView {
   private expanded = new Set<string>();
   private expandedDoneSubs = new Set<string>();
   private collapsedGroups = new Set<string>();
+  private dayProgressExpanded = false;
   private expandedDoneCols = new Set<string>();
   private donePageLimits = new Map<string, number>();
   private statsTrendDays: 14 | 30 = 14;
@@ -1745,13 +1746,42 @@ export class ShixuView extends ItemView {
 
       if (i === 0 && totalCount > 0) {
         const pct = Math.round((doneCount / totalCount) * 100);
-        const prog = card.createDiv({
-          cls: "sx-day-progress",
-          attr: { title: `${dayTitle} · ${tr("common.tasksCompleted", { done: doneCount, count: totalCount, pct })}` },
-        });
+        const prog = card.createDiv("sx-day-progress");
         const bar = prog.createDiv("sx-day-progress-bar");
         bar.createDiv("sx-day-progress-fill").style.width = `${pct}%`;
         prog.createSpan("sx-day-progress-text").setText(`${doneCount}/${totalCount} (${pct}%)`);
+
+        const doneRows = this.sortRows(allForDay.filter((r) => r.task.status === "x"));
+        const doneList = card.createDiv("sx-day-done-list");
+        if (!doneRows.length) doneList.createDiv("sx-day-done-empty").setText(tr("common.noCompletedTasks"));
+        for (const r of doneRows) {
+          const item = doneList.createDiv("sx-day-done-item");
+          setIcon(item.createSpan("sx-day-done-ic"), "check");
+          item.createSpan("sx-day-done-title").setText(r.task.title);
+          item.createSpan("sx-day-done-list-name").setText(r.list.name);
+        }
+
+        prog.addClass("is-clickable");
+        prog.setAttr("role", "button");
+        prog.setAttr("tabindex", "0");
+        prog.setAttr("title", `${dayTitle} · ${tr("common.tasksCompleted", { done: doneCount, count: totalCount, pct })}`);
+        const applyExpanded = () => {
+          prog.toggleClass("is-expanded", this.dayProgressExpanded);
+          prog.setAttr("aria-expanded", String(this.dayProgressExpanded));
+          doneList.toggleClass("is-hidden", !this.dayProgressExpanded);
+        };
+        applyExpanded();
+        const toggle = () => {
+          this.dayProgressExpanded = !this.dayProgressExpanded;
+          applyExpanded();
+        };
+        prog.addEventListener("click", toggle);
+        prog.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            toggle();
+          }
+        });
       }
 
       if (!collapsed) {
