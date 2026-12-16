@@ -239,6 +239,8 @@
     "fieldsResetDesc": "Restores the default field names for the current language: {{names}}. Existing files are not rewritten.",
     "general": "General",
     "helpQuickSyntax": "Help & quick syntax",
+    "insertSpaceAfterDateEmoji": "Space after date emojis",
+    "insertSpaceAfterDateEmojiDesc": "Writes dates as 📅 2026-12-05 instead of 📅2026-12-05 (also for ➕, 🛫, ⏰, ✅ and ❌). Changing this does not rewrite existing files: a list is written in the new form only when the plugin next saves it. Both forms are always recognized when reading.",
     "memoFolder": "Memo folder",
     "memoFolderDesc": "Folder for memo Markdown files; subfolders are categories",
     "quickAddDesc": "Languages whose keywords are recognized when typing a new task, e.g. \"tomorrow 3pm Report important\". #tags, times like 15:30 and dates like 12/9 or 2026-12-09 always work.",

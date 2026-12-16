@@ -239,6 +239,8 @@
     "fieldsResetDesc": "将字段名恢复为当前语言的默认值：{{names}}。不会重写现有文件。",
     "general": "基础设置",
     "helpQuickSyntax": "使用帮助与快捷语法",
+    "insertSpaceAfterDateEmoji": "日期 emoji 后加空格",
+    "insertSpaceAfterDateEmojiDesc": "写入日期时使用 📅 2026-12-05 而不是 📅2026-12-05（➕、🛫、⏰、✅、❌ 同理）。更改此项不会重写已有文件：清单仅在插件下次保存时按新格式写入。读取时两种写法始终都能识别。",
     "memoFolder": "备忘录文件夹",
     "memoFolderDesc": "存放备忘录 Markdown 的目录，子文件夹即分类",
     "quickAddDesc": "新建事项时识别哪些语言的关键词，如“明天下午3点 提交方案 重要”。#标签、15:30 等时间以及 12/9、2026-12-09 等日期始终可识别。",

@@ -160,3 +160,18 @@ const created = parseTaskLine("- [ ] C #tag ➕ 2026-02-08 🛫 2026-02-09 📅 
 assert(created!.createdAt === "2026-02-08" && created!.startDate === "2026-02-09" && created!.title === "C", `解析创建日期 ${JSON.stringify(created)}`);
 assert(serializeTask(created!) === "- [ ] C #tag ➕ 2026-02-08 🛫 2026-02-09 📅 2026-02-10", `创建日期写在其他日期之前 ${serializeTask(created!)}`);
 assert(parseTaskLine("- [ ] D ➕2026-02-08")!.createdAt === "2026-02-08", "识别不带空格的 ➕ 日期");
+
+// ---- 日期与时间 emoji 后的空格：写入可配置，解析两种写法都识别 ----
+import { setInsertSpaceAfterDateEmoji } from "../src/store";
+const spaced = "- [x] E ➕ 2026-02-08 🛫 2026-02-09 📅 2026-02-10 ⏰ 09:30 ✅ 2026-02-11";
+const compact = "- [x] E ➕2026-02-08 🛫2026-02-09 📅2026-02-10 ⏰09:30 ✅2026-02-11";
+for (const line of [spaced, compact, "- [x] E ➕  2026-02-08 🛫  2026-02-09 📅  2026-02-10 ⏰  09:30 ✅  2026-02-11"]) {
+  const n = parseTaskLine(line)!;
+  assert(n.title === "E" && n.createdAt === "2026-02-08" && n.startDate === "2026-02-09" && n.due === "2026-02-10" && n.time === "09:30" && n.completedAt === "2026-02-11", `识别日期写法 ${line}`);
+}
+assert(parseTaskLine("- [-] F ❌2026-02-11")!.completedAt === "2026-02-11", "识别不带空格的 ❌");
+setInsertSpaceAfterDateEmoji(false);
+assert(serializeTask(parseTaskLine(spaced)!) === compact, `不加空格写入 ${serializeTask(parseTaskLine(spaced)!)}`);
+assert(serializeTask(parseTaskLine("- [-] F ❌ 2026-02-11")!) === "- [-] F ❌2026-02-11", "不加空格写入 ❌");
+setInsertSpaceAfterDateEmoji(true);
+assert(serializeTask(parseTaskLine(compact)!) === spaced, `加空格写入 ${serializeTask(parseTaskLine(compact)!)}`);

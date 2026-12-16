@@ -97,6 +97,13 @@ export function isValidFieldName(name: string): boolean {
   return !!name.trim() && !/[[\]\n\r]|::/.test(name);
 }
 
+/** 写入日期时 emoji 与日期之间是否加空格（`📅 2026-12-05` / `📅2026-12-05`）；解析时两种写法始终都识别 */
+let insertSpaceAfterDateEmoji = true;
+
+export function setInsertSpaceAfterDateEmoji(space: boolean) {
+  insertSpaceAfterDateEmoji = space;
+}
+
 let _uidSeq = 1;
 export function nextUid(): string {
   return `sx_${_uidSeq++}`;
@@ -223,15 +230,16 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.tags && t.tags.length) {
     for (const tag of t.tags) s += ` #${tag}`;
   }
-  if (t.createdAt) s += ` ➕ ${t.createdAt}`;
-  if (t.startDate) s += ` 🛫 ${t.startDate}`;
-  if (t.due) s += ` 📅 ${t.due}`;
-  if (t.time) s += ` ⏰ ${t.time}`;
+  const date = (emoji: string, value: string) => ` ${emoji}${insertSpaceAfterDateEmoji ? " " : ""}${value}`;
+  if (t.createdAt) s += date("➕", t.createdAt);
+  if (t.startDate) s += date("🛫", t.startDate);
+  if (t.due) s += date("📅", t.due);
+  if (t.time) s += date("⏰", t.time);
   if (t.repeat) s += ` 🔁 ${t.repeat}`;
   if (t.important) s += ` [${fieldNames.important}::${fieldNames.yes}]`;
   if (t.urgent) s += ` [${fieldNames.urgent}::${fieldNames.yes}]`;
   if (t.postponed > 0) s += ` [${fieldNames.postponed}::${t.postponed}]`;
-  if (t.completedAt) s += ` ${t.status === "-" ? "❌" : "✅"} ${t.completedAt}`;
+  if (t.completedAt) s += date(t.status === "-" ? "❌" : "✅", t.completedAt);
   const lines = [s];
   for (const n of t.note) lines.push(`${pad}  > ${n}`);
   for (const c of t.children) lines.push(serializeTask(c, indent + 1));
@@ -343,6 +351,7 @@ export interface ShixuSettings {
   daySpan: 1 | 3 | 7;
   fieldNames: FieldNames;
   setCreatedDate: boolean;
+  insertSpaceAfterDateEmoji: boolean;
   quickAddLanguages: QuickAddLang[];
 }
 
@@ -358,6 +367,7 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
     yes: tr("defaults.fields.yes"),
   },
   setCreatedDate: false,
+  insertSpaceAfterDateEmoji: true,
   quickAddLanguages: [...QUICK_ADD_LANGS],
   defaultSection: "day",
   hideDone: false,

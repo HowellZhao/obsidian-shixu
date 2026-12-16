@@ -12,6 +12,7 @@ import {
   getFieldNames,
   isValidFieldName,
   resolveInitialSettings,
+  setInsertSpaceAfterDateEmoji,
   setFieldNames,
 } from "./store";
 import { Section, ShixuView, VIEW_TYPE_SHIXU } from "./view";
@@ -47,6 +48,7 @@ export default class ShixuPlugin extends Plugin {
       await this.saveSettings();
     }
     setFieldNames(this.settings.fieldNames);
+    setInsertSpaceAfterDateEmoji(this.settings.insertSpaceAfterDateEmoji);
     setQuickAddLanguages(this.settings.quickAddLanguages);
 
     this.store = new TaskStore(this.app, () => this.settings);
@@ -308,6 +310,18 @@ class ShixuSettingTab extends PluginSettingTab {
         });
       });
     }
+
+    new Setting(containerEl)
+      .setName(tr("settings.insertSpaceAfterDateEmoji"))
+      .setDesc(tr("settings.insertSpaceAfterDateEmojiDesc"))
+      .addToggle((toggle) => {
+        toggle.setValue(this.plugin.settings.insertSpaceAfterDateEmoji);
+        toggle.onChange((v) => {
+          this.plugin.settings.insertSpaceAfterDateEmoji = v;
+          setInsertSpaceAfterDateEmoji(v);
+          void this.plugin.saveSettings();
+        });
+      });
   }
 
   private async resetFieldNames(inputs: Partial<Record<keyof FieldNames, HTMLInputElement>>) {
