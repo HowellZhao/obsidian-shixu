@@ -1,8 +1,12 @@
 import { AbstractInputSuggest, App, TFolder } from "obsidian";
 
-/** 设置页中的文件夹输入框：输入时按路径模糊匹配库中已有的文件夹 */
+/** 设置页中的文件夹输入框：输入时按路径模糊匹配库中已有的文件夹，选中后调用 onPick */
 export class FolderSuggest extends AbstractInputSuggest<TFolder> {
-  constructor(app: App, private readonly inputEl: HTMLInputElement) {
+  constructor(
+    app: App,
+    private readonly inputEl: HTMLInputElement,
+    private readonly onPick?: (folder: TFolder) => void
+  ) {
     super(app, inputEl);
   }
 
@@ -22,5 +26,6 @@ export class FolderSuggest extends AbstractInputSuggest<TFolder> {
     this.setValue(folder.path);
     this.inputEl.trigger("input");
     this.close();
+    this.onPick?.(folder);
   }
 }
