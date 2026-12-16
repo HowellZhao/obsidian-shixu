@@ -145,7 +145,7 @@ color: "#2563eb"
 
   The default folders are chosen from Obsidian's language on the plugin's first start and saved, so changing the language later does not move your data. Vaults that already contain `时序/事项` or `时序/备忘录` keep using them.
 
-* **Default Sort Mode**: `Smart (Priority first)`, `Time first`, or `Manual drag order`. In **My Day** and **My Week**, dragging a task onto another task of the same day moves it there (dropping it on the day card moves it to the end) and switches to manual sorting; the day's open tasks are then numbered with an `[order::n]` field. Tasks without that field are listed after the numbered ones. A task has one position, shared by every day it appears on.
+* **Default Sort Mode**: `Smart (Priority first)`, `Time first`, or `Manual drag order`. In **My Day** and **My Week**, dragging a task onto another task of the same day moves it there (dropping it on the day card moves it to the end) and switches to manual sorting; the day's open tasks are then numbered with an `[order::n]` field. Tasks without that field are listed after the numbered ones. A task has one position, shared by every day it appears on. To go back to the automatic order, use the **Reset manual order** button next to a day's `+` button (shown while the day has numbered tasks) or the same item in the day header's right-click menu.
 
 * **Auto-Postpone Overdue Tasks**: Automatically carry unfinished past tasks into today's focus.
 

@@ -166,6 +166,11 @@ void (async () => {
   assert(store.find("A:1")!.task.order === 3 && store.find("A:0")!.task.order === 1 && store.find("B:0")!.task.order === 2, "末尾序号");
   assert(!(await store.reorderDay(["A:0", "B:0", "A:1"], "A:1", null)), "顺序不变时不写入");
   assert(store.canUndo, "可撤销");
+  written.clear();
+  assert((await store.clearOrder(["A:0", "A:1", "B:0"])) === 3, "重置手动排序");
+  assert(written.get("T/A.md") === "# A\n\n- [ ] a1\n- [ ] a2\n" && written.has("T/B.md"), JSON.stringify(written.get("T/A.md")));
+  written.clear();
+  assert((await store.clearOrder(["A:0", "B:0"])) === 0 && !written.size, "没有序号时不写入");
 })();
 
 // ---- 快捷输入解析语言：英文 / 中文 / 同时启用 / 全部关闭 ----

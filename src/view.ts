@@ -788,9 +788,25 @@ export class ShixuView extends ItemView {
 
   /**
    * Adds the "+" button of a section header and a right-click menu on the header
-   * with a single "New task" item, both running `onAdd`.
+   * with a "New task" item, both running `onAdd`.
+   * With `resetOrder` (day cards), the menu also gets a "Reset manual order" item,
+   * disabled when no task of the day has an order field, and an icon button for it
+   * is shown left of "+" while there are manually ordered tasks.
    */
-  private addSectionAddButton(head: HTMLElement, title: string, onAdd: () => void) {
+  private addSectionAddButton(
+    head: HTMLElement,
+    title: string,
+    onAdd: () => void,
+    resetOrder?: { enabled: boolean; onReset: () => void }
+  ) {
+    if (resetOrder?.enabled) {
+      const resetBtn = head.createEl("button", { cls: "sx-sec-add-btn sx-reset-order-btn", title: tr("view.resetManualOrder") });
+      setIcon(resetBtn, "rotate-ccw");
+      resetBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        resetOrder.onReset();
+      });
+    }
     const btn = head.createEl("button", { cls: "sx-sec-add-btn", title });
     setIcon(btn, "plus");
     btn.addEventListener("click", (ev) => {
@@ -802,8 +818,29 @@ export class ShixuView extends ItemView {
       ev.stopPropagation();
       const menu = new Menu();
       menu.addItem((m) => m.setTitle(tr("common.newTask")).setIcon("plus").onClick(onAdd));
+      if (resetOrder) {
+        menu.addItem((m) => {
+          m.setTitle(tr("view.resetManualOrder")).setIcon("rotate-ccw").setDisabled(!resetOrder.enabled).onClick(() => {
+            if (resetOrder.enabled) resetOrder.onReset();
+          });
+          // MenuItem has no tooltip API; its element is the undocumented `dom` property
+          const dom = (m as unknown as { dom?: HTMLElement }).dom;
+          if (dom && !resetOrder.enabled) {
+            dom.addClass("sx-menu-item-hint");
+            dom.title = tr("view.noManuallyOrderedTasks");
+          }
+        });
+      }
       menu.showAtMouseEvent(ev);
     });
+  }
+
+  /** Reset-order options for the header of the day card of `d` */
+  private dayResetOrder(d: string, isToday: boolean): { enabled: boolean; onReset: () => void } {
+    const ids = this.rowsForDay(d, isToday)
+      .filter((r) => r.task.order !== null && r.task.order !== undefined)
+      .map((r) => r.task.id);
+    return { enabled: ids.length > 0, onReset: () => void this.store.clearOrder(ids) };
   }
 
   private openListMenu(ev: MouseEvent, l: ListInfo) {
@@ -1751,8 +1788,11 @@ export class ShixuView extends ItemView {
               : "";
       head.createSpan("sx-day-card-title").setText(rel ? `${rel} · ${md} ${WEEKDAYS[dateObj.getDay()]}` : `${md} ${WEEKDAYS[dateObj.getDay()]}`);
       head.createSpan("sx-col-count").setText(String(openCount));
-      this.addSectionAddButton(head, tr("common.newTaskOn", { d }), () =>
-        this.openContextAddModal({ dateStr: d })
+      this.addSectionAddButton(
+        head,
+        tr("common.newTaskOn", { d }),
+        () => this.openContextAddModal({ dateStr: d }),
+        this.dayResetOrder(d, isToday)
       );
 
       if (i === 0 && totalCount > 0) {
@@ -1853,8 +1893,11 @@ export class ShixuView extends ItemView {
       const md = fmtMonthDay(dateObj);
       head.createSpan("sx-day-card-title").setText(`${WEEKDAYS[dateObj.getDay()]} · ${md}${isToday ? tr("view.todaySuffix") : ""}`);
       head.createSpan("sx-col-count").setText(String(openCount));
-      this.addSectionAddButton(head, tr("common.newTaskOn", { d }), () =>
-        this.openContextAddModal({ dateStr: d })
+      this.addSectionAddButton(
+        head,
+        tr("common.newTaskOn", { d }),
+        () => this.openContextAddModal({ dateStr: d }),
+        this.dayResetOrder(d, isToday)
       );
 
       const body = card.createDiv("sx-day-card-body");

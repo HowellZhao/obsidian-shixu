@@ -1069,6 +1069,20 @@ export class TaskStore extends Events {
     return true;
   }
 
+  /** 去掉这些事项的 `[order::n]` 字段（重置日视图的手动排序），可一步撤销 */
+  async clearOrder(ids: string[]): Promise<number> {
+    const hits = ids
+      .map((id) => this.find(id))
+      .filter((x): x is { list: ListInfo; task: TaskNode } => !!x && x.task.order !== null && x.task.order !== undefined);
+    if (!hits.length) return 0;
+    const affected = [...new Set(hits.map((h) => h.list))];
+    this.pushUndo(tr("undo.resetOrder", { count: hits.length }), affected);
+    for (const h of hits) h.task.order = null;
+    for (const l of affected) await this.persist(l, false);
+    this.trigger("update");
+    return hits.length;
+  }
+
   /** 为已完成的重复事项生成下一期实例（内置防重检查，避免重开再完成时重复生成） */
   private spawnNextRepeatIfNeeded(list: ListInfo, t: TaskNode) {
     if (!t.repeat) return;
