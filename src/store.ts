@@ -127,6 +127,22 @@ export function splitFrontmatter(text: string): { frontmatter: string; body: str
   return { frontmatter: m[1], body: text.slice(m[1].length) };
 }
 
+/**
+ * 将清单文件拆分为 Frontmatter、首个任务前的说明文字和任务区文本；
+ * taskLineOffset 为任务区第一行在整个文件中的行号（从 0 开始）。
+ */
+export function splitListFile(text: string): { frontmatter: string; preamble: string; taskText: string; taskLineOffset: number } {
+  const { frontmatter, body: afterFm } = splitFrontmatter(text);
+  const body = afterFm.replace(/^\s*#.*\r?\n?/, "");
+  // 保留首个任务行之前的普通说明/二级标题，避免插件写入时误删用户笔记
+  const bodyLines = body.split(/\r?\n/);
+  const firstTaskIdx = bodyLines.findIndex((ln) => /^\s*-\s?(?:\[[ xX-]\]\s?)?/.test(ln));
+  const preamble = firstTaskIdx > 0 ? bodyLines.slice(0, firstTaskIdx).join("\n").trim() : firstTaskIdx < 0 ? body.trim() : "";
+  const taskText = firstTaskIdx >= 0 ? bodyLines.slice(firstTaskIdx).join("\n") : "";
+  const bodyStartLine = (text.slice(0, text.length - body.length).match(/\n/g) || []).length;
+  return { frontmatter, preamble, taskText, taskLineOffset: bodyStartLine + Math.max(firstTaskIdx, 0) };
+}
+
 /** 解析 `- [ ] 标题 #标签 📅 2026-12-05 ⏰ 09:30 🔁 every month [重要::是] ✅ 2026-12-05` */
 export function parseTaskLine(line: string): TaskNode | null {
   const m = /^(\s*)-\s?(?:\[([ xX-])\]\s?)?(.*)$/.exec(line);
@@ -228,12 +244,14 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   return lines.join("\n");
 }
 
-export function parseMarkdown(text: string, idPrefix?: string): TaskNode[] {
+export function parseMarkdown(text: string, idPrefix?: string, onTask?: (node: TaskNode, lineIdx: number) => void): TaskNode[] {
   const roots: TaskNode[] = [];
   const stack: { node: TaskNode; indent: number }[] = [];
   let last: { node: TaskNode; indent: number } | null = null;
 
-  for (const rawLine of text.split(/\r?\n/)) {
+  const lines = text.split(/\r?\n/);
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const rawLine = lines[lineIdx];
     if (!rawLine.trim()) {
       last = null;
       continue;
@@ -254,6 +272,7 @@ export function parseMarkdown(text: string, idPrefix?: string): TaskNode[] {
     else roots.push(node);
     stack.push({ node, indent });
     last = { node, indent };
+    onTask?.(node, lineIdx);
   }
 
   if (idPrefix !== undefined) {
@@ -673,13 +692,8 @@ export class TaskStore extends Events {
       } catch {
         continue;
       }
-      const { frontmatter, body: afterFm } = splitFrontmatter(text);
-      const body = afterFm.replace(/^\s*#.*\r?\n?/, "");
-      // 保留首个任务行之前的普通说明/二级标题，避免插件写入时误删用户笔记
-      const bodyLines = body.split(/\r?\n/);
-      const firstTaskIdx = bodyLines.findIndex((ln) => /^\s*-\s?(?:\[[ xX-]\]\s?)?/.test(ln));
-      const preamble = firstTaskIdx > 0 ? bodyLines.slice(0, firstTaskIdx).join("\n").trim() : firstTaskIdx < 0 ? body.trim() : "";
-      const tasks = parseMarkdown(firstTaskIdx >= 0 ? bodyLines.slice(firstTaskIdx).join("\n") : "");
+      const { frontmatter, preamble, taskText } = splitListFile(text);
+      const tasks = parseMarkdown(taskText);
       walkTasks(tasks, (t) => {
         const sig = `${f.basename}|${t.title}|${t.due || ""}|${t.status}`;
         const prev = oldIdBySig.get(sig);
@@ -768,6 +782,38 @@ export class TaskStore extends Events {
       if (t) return { list: l, task: t };
     }
     return null;
+  }
+
+  /**
+   * 定位任务在其清单文件中的行号（从 0 开始）。
+   * 按任务在树中的先序位置对应到重新解析的文件内容；若文件已在外部改动导致不一致，
+   * 则退回按标题匹配，仍找不到时返回 null。
+   */
+  async locateTask(id: string): Promise<{ path: string; line: number | null } | null> {
+    const hit = this.find(id);
+    if (!hit) return null;
+    const { list, task } = hit;
+    let index = -1;
+    let i = 0;
+    walkTasks(list.tasks, (t) => {
+      if (t === task) index = i;
+      i++;
+    });
+    const file = this.app.vault.getAbstractFileByPath(list.path);
+    if (!(file instanceof TFile)) return { path: list.path, line: null };
+    let text = "";
+    try {
+      text = await this.app.vault.read(file);
+    } catch {
+      return { path: list.path, line: null };
+    }
+    const { taskText, taskLineOffset } = splitListFile(text);
+    const parsed: { node: TaskNode; line: number }[] = [];
+    parseMarkdown(taskText, undefined, (node, lineIdx) => parsed.push({ node, line: taskLineOffset + lineIdx }));
+    const atIndex = parsed[index];
+    if (atIndex && atIndex.node.title === task.title) return { path: list.path, line: atIndex.line };
+    const byTitle = parsed.find((p) => p.node.title === task.title);
+    return { path: list.path, line: byTitle ? byTitle.line : null };
   }
 
   /**
