@@ -1751,12 +1751,13 @@ export class ShixuView extends ItemView {
         bar.createDiv("sx-day-progress-fill").style.width = `${pct}%`;
         prog.createSpan("sx-day-progress-text").setText(`${doneCount}/${totalCount} (${pct}%)`);
 
-        const doneRows = this.sortRows(allForDay.filter((r) => r.task.status === "x"));
+        const doneRows = this.sortRows(allForDay.filter((r) => r.task.status === "x" || r.task.status === "-"));
         const doneList = card.createDiv("sx-day-done-list");
         if (!doneRows.length) doneList.createDiv("sx-day-done-empty").setText(tr("common.noCompletedTasks"));
         for (const r of doneRows) {
-          const item = doneList.createDiv("sx-day-done-item");
-          setIcon(item.createSpan("sx-day-done-ic"), "check");
+          const failed = r.task.status === "-";
+          const item = doneList.createDiv("sx-day-done-item" + (failed ? " is-fail" : ""));
+          setIcon(item.createSpan("sx-day-done-ic"), failed ? "x" : "check");
           item.createSpan("sx-day-done-title").setText(r.task.title);
           item.createSpan("sx-day-done-list-name").setText(r.list.name);
           if (r.task.id === this.selectedId) item.addClass("is-selected");

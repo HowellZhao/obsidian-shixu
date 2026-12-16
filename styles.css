@@ -1331,6 +1331,9 @@
   flex: none;
   color: #22c55e;
 }
+.sx-day-done-item.is-fail .sx-day-done-ic {
+  color: var(--sx-meta-ink);
+}
 .sx-day-done-ic svg {
   width: 12px;
   height: 12px;
