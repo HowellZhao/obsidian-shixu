@@ -1320,7 +1320,9 @@
   border-radius: 4px;
   cursor: pointer;
 }
-.sx-day-done-item:hover,
+.sx-day-done-item:hover {
+  color: var(--sx-title-ink);
+}
 .sx-day-done-item.is-selected {
   background: color-mix(in srgb, var(--sx-muted) 12%, transparent);
 }
