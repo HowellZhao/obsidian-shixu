@@ -847,13 +847,23 @@ export class TaskStore extends Events {
     await this.persist(hit.list);
   }
 
-  async moveTask(id: string, targetName: string, beforeTaskId?: string | null): Promise<string | null> {
+  /**
+   * 移动事项到目标清单。
+   * - beforeTaskId：插入到该事项之前；
+   * - toEnd：即使在同一清单内也移动到末尾（用于拖拽到列表末尾）。
+   */
+  async moveTask(id: string, targetName: string, beforeTaskId?: string | null, toEnd = false): Promise<string | null> {
     if (beforeTaskId === id) return id;
     const hit = this.find(id);
     if (hit && beforeTaskId && findTask(hit.task.children, beforeTaskId)) return id;
     const target = this.list(targetName);
     if (!hit || !target) return null;
-    if (target === hit.list && !beforeTaskId) return id;
+    if (target === hit.list && !beforeTaskId) {
+      if (!toEnd) return id;
+      // 已是最后一个顶层事项时无需移动
+      const last = target.tasks[target.tasks.length - 1];
+      if (last && last.id === id) return id;
+    }
 
     this.pushUndo(target === hit.list ? `调整「${hit.task.title}」顺序` : `移动「${hit.task.title}」到「${targetName}」`, [hit.list, target]);
     const detached = detachTask(hit.list.tasks, id);
