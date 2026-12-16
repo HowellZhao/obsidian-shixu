@@ -5624,7 +5624,7 @@
   box-shadow: var(--sx-focus-glow-filled) !important;
 }
 
-/* 深色主题下拉框：原生下拉列表使用深色配色，选项文字保持可读 */
+/* 深色主题下拉框：原生下拉列表使用深色配色，选项沿用下拉框的主题色文字 */
 .theme-dark .modal .sx-modal select,
 .theme-dark .sx-detail select {
   color-scheme: dark;
@@ -5632,5 +5632,9 @@
 .theme-dark .modal .sx-modal select option,
 .theme-dark .sx-detail select option {
   background-color: var(--background-secondary, #1e2028);
-  color: var(--text-normal, #e5e7eb);
+  color: inherit;
+}
+.theme-dark .modal .sx-modal select.sx-field-repeat option,
+.theme-dark .sx-detail select.sx-field-repeat option {
+  color: #a78bfa;
 }
