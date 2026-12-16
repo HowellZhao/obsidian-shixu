@@ -81,6 +81,8 @@ export function initPillGroup(group: HTMLElement, label: string) {
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
     ev.preventDefault();
+    // 避免外层视图把方向键当作任务列表上下切换
+    ev.stopPropagation();
     pills[next].click();
     pills[next].focus();
   });

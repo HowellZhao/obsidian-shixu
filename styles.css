@@ -5564,12 +5564,14 @@
   padding: 6px 4px 12px;
 }
 
-/* 新建事项弹窗：统一的柔和光晕焦点指示（胶囊组 · 下拉框 · 日期/时间） */
-.sx-addmodal {
+/* 新建事项弹窗 & 任务详情抽屉：统一的柔和光晕焦点指示（胶囊组 · 下拉框 · 日期/时间 · 文本输入） */
+.sx-addmodal,
+.sx-detail {
   --sx-focus-ring: rgba(0, 113, 227, 0.38);
   --sx-focus-glow: 0 0 0 1px rgba(0, 113, 227, 0.22), 0 0 10px 1px rgba(0, 113, 227, 0.28);
 }
-.theme-dark .sx-addmodal {
+.theme-dark .sx-addmodal,
+.theme-dark .sx-detail {
   --sx-focus-ring: rgba(96, 165, 250, 0.45);
   --sx-focus-glow: 0 0 0 1px rgba(96, 165, 250, 0.25), 0 0 12px 1px rgba(96, 165, 250, 0.32);
 }
@@ -5579,4 +5581,19 @@
   outline: none !important;
   border-color: var(--sx-focus-ring) !important;
   box-shadow: var(--sx-focus-glow) !important;
+}
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon):focus-visible,
+.sx-detail select.sx-field-repeat:focus,
+.sx-detail input.sx-field-date:focus,
+.sx-detail .sx-subtask input[type="text"]:focus,
+.sx-detail .sx-detail-listpill.sx-detail-list-picker:focus-within,
+.sx-detail .sx-sub-add-box:focus-within,
+.sx-detail .sx-detail-tags.sx-field-tag-box:focus-within {
+  outline: none !important;
+  border-color: var(--sx-focus-ring) !important;
+  box-shadow: var(--sx-focus-glow) !important;
+}
+.sx-detail .sx-subtask input[type="text"] {
+  border-radius: 6px;
+  padding-inline: 6px;
 }

@@ -1,7 +1,7 @@
 // 主视图 v3.0：极简专注架构 · 侧边栏可拖拽清单 + 列表/看板双模式 + 绿色热力月历滚动流 + 单列一周 + 多日层叠一天 + 小时时间轴日程 + 悬浮详情抽屉
 import { ItemView, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
-import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, isImeEvent, renderSmartPreview } from "./modals";
+import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, initPillGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 
@@ -138,6 +138,8 @@ export class ShixuView extends ItemView {
   private selectedId: string | null = null;
   private focusList: string | null = null;
   private focusSubtaskInput = false;
+  /** 详情抽屉优先级胶囊切换后重绘时，恢复键盘焦点到选中胶囊 */
+  private focusDetailPriority = false;
   private expanded = new Set<string>();
   private expandedDoneSubs = new Set<string>();
   private collapsedGroups = new Set<string>();
@@ -348,7 +350,7 @@ export class ShixuView extends ItemView {
       return;
     }
 
-    if (ev.key === " " && this.selectedId) {
+    if (ev.key === " " && this.selectedId && target?.tagName !== "BUTTON") {
       ev.preventDefault();
       void this.store.toggle(this.selectedId);
     }
@@ -559,6 +561,12 @@ export class ShixuView extends ItemView {
       this.focusSubtaskInput = false;
       const subInput = body.querySelector<HTMLInputElement>(".sx-detail .sx-sub-add");
       if (subInput) subInput.focus();
+    }
+
+    if (this.focusDetailPriority) {
+      this.focusDetailPriority = false;
+      const pill = body.querySelector<HTMLButtonElement>(".sx-detail .sx-detail-pri-pills button[tabindex='0']");
+      if (pill) pill.focus();
     }
   }
 
@@ -3242,21 +3250,28 @@ export class ShixuView extends ItemView {
     priHead.createSpan("sx-detail-label").setText("优先级");
     if (t.postponed > 0) priHead.createSpan("sx-detail-od-badge").setText(`顺延 ${t.postponed} 天`);
     const priPills = body.createDiv("sx-detail-pri-pills");
+    initPillGroup(priPills, "优先级");
     const priOpts = [
       { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
       { label: "重要", imp: true, urg: false, cls: "is-q2" },
       { label: "紧急", imp: false, urg: true, cls: "is-q3" },
       { label: "普通", imp: false, urg: false, cls: "is-q4" },
     ];
+    const priBtns: HTMLButtonElement[] = [];
     for (const o of priOpts) {
       const active = t.important === o.imp && t.urgent === o.urg;
-      const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` + (active ? " is-on" : "") });
+      const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` });
       b.createSpan("sx-pri-dot");
       b.createSpan().setText(o.label);
       b.addEventListener("click", () => {
-        if (!active) void this.store.update(t.id, { important: o.imp, urgent: o.urg });
+        if (active) return;
+        // 抽屉会随数据更新整体重绘：若焦点在胶囊组内，重绘后恢复到新选中项
+        if (priPills.contains(document.activeElement)) this.focusDetailPriority = true;
+        void this.store.update(t.id, { important: o.imp, urgent: o.urg });
       });
+      priBtns.push(b);
     }
+    syncPillGroup(priBtns, (i) => t.important === priOpts[i].imp && t.urgent === priOpts[i].urg);
 
     // 标签区（柔和浅青底）
     body.createDiv("sx-detail-label").setText("标签");
