@@ -56,6 +56,15 @@ export function renderSmartPreview(container: HTMLElement, raw: string) {
 export function initPillGroup(group: HTMLElement, label: string) {
   group.setAttr("role", "radiogroup");
   group.setAttr("aria-label", label);
+  // 点击胶囊时显式聚焦（部分平台点击按钮不会自动获得焦点），使焦点光晕可见；捕获阶段先于按钮自身的点击处理执行
+  group.addEventListener(
+    "click",
+    (ev) => {
+      const pill = (ev.target as HTMLElement).closest<HTMLButtonElement>("button.sx-add-pill");
+      if (pill && group.contains(pill)) pill.focus();
+    },
+    true
+  );
   group.addEventListener("keydown", (ev) => {
     const pills = Array.from(group.querySelectorAll<HTMLButtonElement>("button.sx-add-pill"));
     const cur = pills.indexOf(ev.target as HTMLButtonElement);

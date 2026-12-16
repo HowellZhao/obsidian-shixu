@@ -5582,14 +5582,14 @@
   --sx-focus-ring: rgba(96, 165, 250, 0.45);
   --sx-focus-glow: 0 0 0 1px rgba(96, 165, 250, 0.25), 0 0 12px 1px rgba(96, 165, 250, 0.32);
 }
-.modal .sx-addmodal button.sx-add-pill:focus-visible,
+.modal .sx-addmodal button.sx-add-pill:focus,
 .modal .sx-addmodal select.sx-add-field:focus,
 .modal .sx-addmodal input.sx-field-date:focus {
   outline: none !important;
   border-color: var(--sx-focus-ring) !important;
   box-shadow: var(--sx-focus-glow) !important;
 }
-.sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon):focus-visible,
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon):focus,
 .sx-detail select.sx-field-repeat:focus,
 .sx-detail input.sx-field-date:focus,
 .sx-detail .sx-subtask input[type="text"]:focus,
