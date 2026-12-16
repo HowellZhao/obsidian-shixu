@@ -2506,6 +2506,7 @@ export class ShixuView extends ItemView {
     }
 
     for (const r of openRows) this.buildTask(container, r.list, r.task, 0, allowInlineDropList);
+    if (allowInlineDropList && openRows.length) this.bindTaskDropEnd(container.createDiv("sx-task-drop-end"), allowInlineDropList);
 
     if (doneRows.length) {
       const expanded = !!this.query || this.expandedDoneCols.has(colKey);
@@ -2574,6 +2575,33 @@ export class ShixuView extends ItemView {
       })();
     });
     }
+  }
+
+  /** 列表末尾的放置区：把事项拖到这里即移动到该清单末尾（同清单内亦可） */
+  private bindTaskDropEnd(zone: HTMLElement, listName: string) {
+    if (this.isCoarsePointer()) return;
+    zone.addEventListener("dragover", (ev) => {
+      if (!ev.dataTransfer?.types.includes("text/shixu-task")) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      zone.classList.add("is-drop-before");
+    });
+    zone.addEventListener("dragleave", () => zone.classList.remove("is-drop-before"));
+    zone.addEventListener("drop", (ev) => {
+      zone.classList.remove("is-drop-before");
+      const draggedId = ev.dataTransfer?.getData("text/shixu-task");
+      if (!draggedId) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      void (async () => {
+        const st = this.store.getSettings();
+        if (st.sortMode !== "manual") {
+          st.sortMode = "manual";
+          await this.saveSettings();
+        }
+        await this.store.moveTask(draggedId, listName, null, true);
+      })();
+    });
   }
 
   private bindListDropTarget(col: HTMLElement, listName: string) {
