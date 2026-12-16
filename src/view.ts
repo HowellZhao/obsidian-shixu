@@ -3250,7 +3250,7 @@ export class ShixuView extends ItemView {
     priHead.createSpan("sx-detail-label").setText("优先级");
     if (t.postponed > 0) priHead.createSpan("sx-detail-od-badge").setText(`顺延 ${t.postponed} 天`);
     const priPills = body.createDiv("sx-detail-pri-pills");
-    initPillGroup(priPills, "优先级");
+    initPillGroup(priPills);
     const priOpts = [
       { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
       { label: "重要", imp: true, urg: false, cls: "is-q2" },
