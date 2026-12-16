@@ -3306,7 +3306,9 @@ export class ShixuView extends ItemView {
     const btns = el.createDiv("sx-detail-btns");
     btns.createEl("button", { cls: "sx-btn-primary", text: t.status === " " ? tr("common.complete") : tr("common.reopen") }).addEventListener("click", () => void this.store.toggle(t.id));
     if (t.status === " ") btns.createEl("button", { cls: "sx-btn", text: tr("view.failed") }).addEventListener("click", () => void this.store.toggle(t.id, true));
-    btns.createEl("button", { cls: "sx-btn", text: tr("common.openFile") }).addEventListener("click", () => this.openFile(list.path));
+    btns.createEl("button", { cls: "sx-btn", text: tr("common.openFile") }).addEventListener("click", () => {
+      void this.flushPendingEdits().then(() => this.openTaskInFile(t.id));
+    });
     btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: tr("common.delete") }).addEventListener("click", () => {
       void (async () => {
       await this.store.remove(t.id);
