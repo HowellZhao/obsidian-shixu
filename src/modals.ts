@@ -2,6 +2,7 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
 import { addDays, diffDays, fmtDate, humanDate, humanRepeat, parseDate, parseDateOrToday, parseSmartInput, today } from "./dates";
 import { LIST_ICONS, PALETTE, TaskStore } from "./store";
+import { TagSuggest } from "./suggest";
 
 export function isImeEvent(ev: KeyboardEvent): boolean {
   return ev.isComposing || ev.key === "Process";
@@ -298,6 +299,7 @@ export class ListAppearanceModal extends Modal {
 
 /** 仿时光序旗舰级「新建事项」弹窗：自动伸缩备注框 + 柔和浅色属性区分 + 起止多天日期 + 四象限 + 创建并完成 */
 export class AddTaskModal extends Modal {
+  private tagSuggest: TagSuggest | null = null;
   constructor(
     app: App,
     private store: TaskStore,
@@ -489,6 +491,8 @@ export class AddTaskModal extends Modal {
       placeholder: "#标签",
       value: this.opts.defaultTag ? `#${this.opts.defaultTag}` : "",
     });
+    const tagSuggest = new TagSuggest(this.app, tagInp, this.store, { multi: true });
+    this.tagSuggest = tagSuggest;
 
     let submitting = false;
     const submit = async (markDone = false) => {
@@ -535,6 +539,7 @@ export class AddTaskModal extends Modal {
     this.modalEl.addEventListener("keydown", (ev) => {
       if (ev.key !== "Enter" || isImeEvent(ev)) return;
       const withMod = ev.ctrlKey || ev.metaKey;
+      if (!withMod && ev.target === tagInp && tagSuggest.consumes(ev)) return;
       const inSingleLine = ev.target instanceof HTMLInputElement && !ev.shiftKey && !ev.altKey;
       if (!withMod && !inSingleLine) return;
       ev.preventDefault();
@@ -558,6 +563,8 @@ export class AddTaskModal extends Modal {
   }
 
   onClose() {
+    this.tagSuggest?.close();
+    this.tagSuggest = null;
     this.contentEl.empty();
   }
 }

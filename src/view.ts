@@ -4,6 +4,7 @@ import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDa
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, createPillLabel, initPillGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
+import { TagSuggest } from "./suggest";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
 
@@ -289,6 +290,8 @@ export class ShixuView extends ItemView {
     }
 
     if (ev.key === "Escape") {
+      // 标签候选列表打开时，Escape 只关闭列表
+      if (ev.defaultPrevented || target?.classList.contains("is-suggesting")) return;
       if (inInput) {
         target.blur();
       } else if (this.expandedQuad) {
@@ -3286,13 +3289,24 @@ export class ShixuView extends ItemView {
       });
     }
     const tagInput = tagRow.createEl("input", { cls: "sx-tag-input", type: "text", placeholder: "+ 标签" });
+    const addTag = (raw: string) => {
+      const clean = raw.trim().replace(/^#+/, "").replace(/\s+/g, "");
+      if (clean && !(t.tags || []).includes(clean)) {
+        void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
+      }
+    };
+    const tagSuggest = new TagSuggest(this.app, tagInput, this.store, {
+      multi: false,
+      exclude: () => t.tags || [],
+      onPick: addTag,
+    });
     tagInput.addEventListener("keydown", (ev) => {
       if (isImeEvent(ev)) return;
+      const plainEnter = ev.key === "Enter" && !ev.ctrlKey && !ev.metaKey;
+      // 候选列表打开时 Enter / Escape 交给列表处理，不再添加标签
+      if ((plainEnter || ev.key === "Escape") && tagSuggest.consumes(ev)) return;
       if (ev.key === "Enter") {
-        const clean = tagInput.value.trim().replace(/^#+/, "").replace(/\s+/g, "");
-        if (clean && !(t.tags || []).includes(clean)) {
-          void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
-        }
+        addTag(tagInput.value);
         tagInput.value = "";
       }
     });
