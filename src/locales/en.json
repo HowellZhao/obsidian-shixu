@@ -472,6 +472,8 @@
     "selectOrCreateAMemo": "Select or create a memo",
     "selectedCount": "{{n}} selected",
     "showCompleted": "Show completed",
+    "showListsAsTree": "View as tree",
+    "showListsFlat": "View as flat list",
     "spanDayOf": "{{rangeTxt}} · day {{dayIdx}}/{{totalDays}}",
     "spanTotalDays": "{{rangeTxt}} · {{totalDays}} days",
     "startDateOptionalForMultiDay": "Start date (optional, for multi-day tasks)",
