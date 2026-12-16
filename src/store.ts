@@ -83,9 +83,19 @@ export function splitFrontmatter(text: string): { frontmatter: string; body: str
   return { frontmatter: m[1], body: text.slice(m[1].length) };
 }
 
+const TASK_LINE_RE = /^(\s*)-(?=\s|\[|$)\s?(?:\[([ xX-])\]\s?)?(.*)$/;
+/** Markdown 水平分隔线（`---`、`- - -`、`***`、`___` 等），不应解析为任务 */
+const THEMATIC_BREAK_RE = /^\s*([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+/** 该行是否为任务/列表项（排除水平分隔线） */
+export function isTaskLine(line: string): boolean {
+  return !THEMATIC_BREAK_RE.test(line) && TASK_LINE_RE.test(line);
+}
+
 /** 解析 `- [ ] 标题 #标签 📅 2026-12-05 ⏰ 09:30 🔁 every month [重要::是] ✅ 2026-12-05` */
 export function parseTaskLine(line: string): TaskNode | null {
-  const m = /^(\s*)-\s?(?:\[([ xX-])\]\s?)?(.*)$/.exec(line);
+  if (THEMATIC_BREAK_RE.test(line)) return null;
+  const m = TASK_LINE_RE.exec(line);
   if (!m) return null;
   const node = blankNode();
   const st = m[2] || " ";
@@ -578,7 +588,7 @@ export class TaskStore extends Events {
       const body = afterFm.replace(/^\s*#.*\r?\n?/, "");
       // 保留首个任务行之前的普通说明/二级标题，避免插件写入时误删用户笔记
       const bodyLines = body.split(/\r?\n/);
-      const firstTaskIdx = bodyLines.findIndex((ln) => /^\s*-\s?(?:\[[ xX-]\]\s?)?/.test(ln));
+      const firstTaskIdx = bodyLines.findIndex(isTaskLine);
       const preamble = firstTaskIdx > 0 ? bodyLines.slice(0, firstTaskIdx).join("\n").trim() : firstTaskIdx < 0 ? body.trim() : "";
       const tasks = parseMarkdown(firstTaskIdx >= 0 ? bodyLines.slice(firstTaskIdx).join("\n") : "");
       walkTasks(tasks, (t) => {
