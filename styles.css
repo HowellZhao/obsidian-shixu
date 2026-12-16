@@ -5564,13 +5564,19 @@
   padding: 6px 4px 12px;
 }
 
-/* 新建事项弹窗：胶囊组键盘焦点指示 */
-.modal .sx-addmodal button.sx-add-pill:focus-visible,
-.sx-modal button.sx-add-pill:focus-visible {
-  outline: 2px solid #0071e3 !important;
-  outline-offset: 2px;
+/* 新建事项弹窗：统一的柔和光晕焦点指示（胶囊组 · 下拉框 · 日期/时间） */
+.sx-addmodal {
+  --sx-focus-ring: rgba(0, 113, 227, 0.38);
+  --sx-focus-glow: 0 0 0 1px rgba(0, 113, 227, 0.22), 0 0 10px 1px rgba(0, 113, 227, 0.28);
 }
-.theme-dark .modal .sx-addmodal button.sx-add-pill:focus-visible,
-.theme-dark .sx-modal button.sx-add-pill:focus-visible {
-  outline-color: #60a5fa !important;
+.theme-dark .sx-addmodal {
+  --sx-focus-ring: rgba(96, 165, 250, 0.45);
+  --sx-focus-glow: 0 0 0 1px rgba(96, 165, 250, 0.25), 0 0 12px 1px rgba(96, 165, 250, 0.32);
+}
+.modal .sx-addmodal button.sx-add-pill:focus-visible,
+.modal .sx-addmodal select.sx-add-field:focus,
+.modal .sx-addmodal input.sx-field-date:focus {
+  outline: none !important;
+  border-color: var(--sx-focus-ring) !important;
+  box-shadow: var(--sx-focus-glow) !important;
 }
