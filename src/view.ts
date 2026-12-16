@@ -1,11 +1,15 @@
 // 主视图 v3.0：极简专注架构 · 侧边栏可拖拽清单 + 列表/看板双模式 + 绿色热力月历滚动流 + 单列一周 + 多日层叠一天 + 小时时间轴日程 + 悬浮详情抽屉
 import { ItemView, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
-import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
+import { WEEKDAYS, addDays, canonicalRepeat, diffDays, fmtDate, fmtMonth, fmtMonthDay, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
+import { lang, tr } from "./i18n";
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, isImeEvent, renderSmartPreview } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
-import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
+import { BoardLayout, DEFAULT_SETTINGS, ListInfo, RailGroupKey, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
+
+/** 备忘录根目录分类的内部键（同时兼容名为「未分类」的旧子文件夹） */
+const UNCATEGORIZED = "未分类";
 
 type QuadDateFilter = "all" | "today" | "week" | "month" | "overdue" | "dated" | "undated" | "custom";
 interface SubmenuCapableItem { setSubmenu?: () => Menu; }
@@ -14,25 +18,25 @@ export type Section = "list" | "single-list" | "quadrant" | "schedule" | "undate
 type QuickFilter = "all" | "important" | "urgent" | "today" | "overdue" | "repeat";
 
 const SECTIONS: { key: Section; label: string; group: string; icon: string }[] = [
-  { key: "list", label: "全部", group: "事项", icon: "inbox" },
-  { key: "quadrant", label: "四象限", group: "事项", icon: "layout-grid" },
-  { key: "schedule", label: "日程", group: "事项", icon: "clock" },
-  { key: "undated", label: "待排期", group: "事项", icon: "archive" },
-  { key: "repeat", label: "重复", group: "事项", icon: "repeat" },
-  { key: "memo", label: "备忘录", group: "记录", icon: "sticky-note" },
-  { key: "day", label: "我的一天", group: "规划", icon: "sun" },
-  { key: "week", label: "我的一周", group: "规划", icon: "calendar-days" },
-  { key: "month", label: "我的一月", group: "规划", icon: "calendar" },
-  { key: "stats", label: "统计复盘", group: "洞察", icon: "bar-chart-3" },
+  { key: "list", label: tr("common.all"), group: tr("common.tasks"), icon: "inbox" },
+  { key: "quadrant", label: tr("common.matrix"), group: tr("common.tasks"), icon: "layout-grid" },
+  { key: "schedule", label: tr("common.schedule"), group: tr("common.tasks"), icon: "clock" },
+  { key: "undated", label: tr("common.unscheduled"), group: tr("common.tasks"), icon: "archive" },
+  { key: "repeat", label: tr("common.recurring"), group: tr("common.tasks"), icon: "repeat" },
+  { key: "memo", label: tr("common.memos"), group: tr("view.notes"), icon: "sticky-note" },
+  { key: "day", label: tr("common.myDay"), group: tr("common.planning"), icon: "sun" },
+  { key: "week", label: tr("common.myWeek"), group: tr("common.planning"), icon: "calendar-days" },
+  { key: "month", label: tr("common.myMonth"), group: tr("common.planning"), icon: "calendar" },
+  { key: "stats", label: tr("common.statistics"), group: tr("view.insights"), icon: "bar-chart-3" },
 ];
 
 const QUICK_FILTERS: { key: QuickFilter; label: string }[] = [
-  { key: "all", label: "全部" },
-  { key: "today", label: "今天" },
-  { key: "overdue", label: "已顺延" },
-  { key: "important", label: "重要" },
-  { key: "urgent", label: "紧急" },
-  { key: "repeat", label: "重复" },
+  { key: "all", label: tr("common.all") },
+  { key: "today", label: tr("common.today") },
+  { key: "overdue", label: tr("common.postponed") },
+  { key: "important", label: tr("common.important") },
+  { key: "urgent", label: tr("common.urgent") },
+  { key: "repeat", label: tr("common.recurring") },
 ];
 
 function renderLinkedText(container: HTMLElement, text: string, onOpenLink: (link: string) => void) {
@@ -188,7 +192,7 @@ export class ShixuView extends ItemView {
     return VIEW_TYPE_SHIXU;
   }
   getDisplayText() {
-    return "时序";
+    return tr("common.shixu");
   }
   getIcon() {
     return "calendar-check";
@@ -384,7 +388,7 @@ export class ShixuView extends ItemView {
 
   private async doUndo() {
     const label = await this.store.undo();
-    if (label) new Notice(`已撤销：${label}`);
+    if (label) new Notice(tr("view.undone", { label }));
   }
 
   private openContextAddModal(overrides?: {
@@ -424,7 +428,8 @@ export class ShixuView extends ItemView {
 
   // ---------- 滚动位置保存与恢复 ----------
 
-  private captureScroll(): { boardLeft: number; boardTop: number; cols: Map<string, number>; detailTop: number; memoListTop: number } {
+  private captureScroll(): { boardLeft: number; boardTop: number; cols: Map<string, number>; detailTop: number; memoListTop: number; railTop: number; railLeft: number } {
+    const rail = this.contentEl.querySelector<HTMLElement>(".sx-rail");
     const board = this.contentEl.querySelector<HTMLElement>(".sx-board");
     const cols = new Map<string, number>();
     this.contentEl.querySelectorAll<HTMLElement>("[data-scroll-key]").forEach((el) => {
@@ -439,6 +444,8 @@ export class ShixuView extends ItemView {
       cols,
       detailTop: detail?.scrollTop || 0,
       memoListTop: memoList?.scrollTop || 0,
+      railTop: rail?.scrollTop || 0,
+      railLeft: rail?.scrollLeft || 0,
     };
   }
 
@@ -456,6 +463,12 @@ export class ShixuView extends ItemView {
     if (detail) detail.scrollTop = snap.detailTop;
     const memoList = this.contentEl.querySelector<HTMLElement>(".sx-memo-list");
     if (memoList) memoList.scrollTop = snap.memoListTop;
+    // 侧边栏（折叠分组、切换清单 / 标签等操作都会整体重绘，需保持其滚动位置）
+    const rail = this.contentEl.querySelector<HTMLElement>(".sx-rail");
+    if (rail) {
+      rail.scrollTop = snap.railTop;
+      rail.scrollLeft = snap.railLeft;
+    }
   }
 
   // ---------- 主渲染 ----------
@@ -614,8 +627,8 @@ export class ShixuView extends ItemView {
   private buildRail(el: HTMLElement) {
     const logo = el.createDiv("sx-logo");
     setIcon(logo.createSpan("sx-logo-icon"), "calendar-check");
-    logo.createSpan("sx-logo-text").setText("时序");
-    const addQuick = logo.createEl("button", { cls: "sx-logo-add", title: "新建事项" });
+    logo.createSpan("sx-logo-text").setText(tr("common.shixu"));
+    const addQuick = logo.createEl("button", { cls: "sx-logo-add", title: tr("common.newTask") });
     setIcon(addQuick, "plus");
     addQuick.addEventListener("click", () => {
       new AddTaskModal(this.app, this.store, {
@@ -648,19 +661,19 @@ export class ShixuView extends ItemView {
         if (s.key === "week") this.needScrollWeekToToday = true;
         if (s.key === "schedule") this.needScrollScheduleToNow = true;
         this.render();
-      
+
       })();
     });
     }
 
     // 我的清单（侧边栏直接展示，支持上下拖拽自由调整顺序！）
-    const listGroupHead = el.createDiv("sx-rail-group sx-rail-group-row");
-    listGroupHead.createSpan().setText("我的清单");
-    const addListIcon = listGroupHead.createEl("button", { cls: "sx-rail-plus", title: "新建清单" });
+    const listsCollapsed = this.isRailGroupCollapsed("lists");
+    const listGroupHead = this.buildRailGroupHead(el, "lists", tr("view.myLists"));
+    const addListIcon = listGroupHead.createEl("button", { cls: "sx-rail-plus", title: tr("common.newList") });
     setIcon(addListIcon, "plus");
     addListIcon.addEventListener("click", () => this.promptNewList());
 
-    for (const l of this.store.lists) {
+    for (const l of listsCollapsed ? [] : this.store.lists) {
       const isAct = this.section === "single-list" && this.activeListName === l.name;
       const item = el.createDiv("sx-rail-item sx-rail-list-item" + (isAct ? " is-active" : ""));
       item.draggable = true;
@@ -702,16 +715,16 @@ export class ShixuView extends ItemView {
         if (taskId) {
           ev.preventDefault();
           await this.store.moveTask(taskId, l.name);
-          new Notice(`已移动到「${l.name}」`);
+          new Notice(tr("view.movedToList", { name: l.name }));
         }
-      
+
       })();
     });
 
       const left = item.createDiv("sx-rail-left");
       const ic = left.createSpan("sx-list-ic sx-list-ic-xs c-" + this.store.colorOf(l.name));
       setIcon(ic, this.store.iconOf(l.name));
-      ic.title = "图标与主题色";
+      ic.title = tr("common.iconColor");
       ic.addEventListener("click", (ev) => {
         ev.stopPropagation();
         new ListAppearanceModal(this.app, this.store, l.name).open();
@@ -730,7 +743,7 @@ export class ShixuView extends ItemView {
         this.activeListName = l.name;
         this.section = "single-list";
         this.render();
-      
+
       })();
     });
       item.addEventListener("contextmenu", (ev) => {
@@ -741,19 +754,20 @@ export class ShixuView extends ItemView {
 
     // 标签总览入口（常驻显示，PC 左侧栏 & 手机 ☰ 抽屉均可一键按 #标签 筛选全部事项）
     const allTags = this.store.allTags();
-    const tagHead = el.createDiv("sx-rail-group sx-rail-group-row");
-    tagHead.createSpan().setText("标签");
+    const tagsCollapsed = this.isRailGroupCollapsed("tags");
+    const tagHead = this.buildRailGroupHead(el, "tags", tr("common.tags"));
     if (this.activeTag) {
-      const clr = tagHead.createEl("button", { cls: "sx-rail-tag-clear", text: "清除" });
+      const clr = tagHead.createEl("button", { cls: "sx-rail-tag-clear", text: tr("common.clear") });
       clr.addEventListener("click", () => {
         this.activeTag = null;
         this.mobileNavOpen = false;
         this.render();
       });
     }
+    if (tagsCollapsed) return;
     const tagWrap = el.createDiv("sx-rail-tags");
     if (!allTags.length) {
-      tagWrap.createDiv("sx-rail-empty-tag").setText("暂无标签（在事项中输入 #标签）");
+      tagWrap.createDiv("sx-rail-empty-tag").setText(tr("view.noTagsYetTypeTagIn"));
     } else {
       for (const item of allTags) {
         const isOn = this.activeTag === item.tag;
@@ -774,27 +788,53 @@ export class ShixuView extends ItemView {
           }
           this.mobileNavOpen = false;
           this.render();
-        
+
       })();
     });
       }
     }
   }
 
+  private isRailGroupCollapsed(key: RailGroupKey): boolean {
+    return !!this.store.getSettings().collapsedRailGroups?.[key];
+  }
+
+  /** 侧边栏分组标题：点击标题（含折叠箭头）可折叠 / 展开该分组，状态保存在设置中 */
+  private buildRailGroupHead(el: HTMLElement, key: RailGroupKey, label: string): HTMLElement {
+    const collapsed = this.isRailGroupCollapsed(key);
+    const head = el.createDiv("sx-rail-group sx-rail-group-row" + (collapsed ? " is-collapsed" : ""));
+    const toggle = head.createEl("button", {
+      cls: "sx-rail-group-toggle",
+      attr: { "aria-expanded": String(!collapsed) },
+      title: collapsed ? tr("common.expand") : tr("common.collapse"),
+    });
+    toggle.createSpan().setText(label);
+    setIcon(toggle.createSpan("sx-rail-group-chevron"), collapsed ? "chevron-right" : "chevron-down");
+    toggle.addEventListener("click", () => {
+      void (async () => {
+        const st = this.store.getSettings();
+        st.collapsedRailGroups = { ...DEFAULT_SETTINGS.collapsedRailGroups, ...st.collapsedRailGroups, [key]: !collapsed };
+        await this.saveSettings();
+        this.render();
+      })();
+    });
+    return head;
+  }
+
   private openListMenu(ev: MouseEvent, l: ListInfo) {
     const menu = new Menu();
-    menu.addItem((m) => m.setTitle("图标与主题色").setIcon("palette").onClick(() => new ListAppearanceModal(this.app, this.store, l.name).open()));
-    menu.addItem((m) => m.setTitle("重命名清单").setIcon("pencil").onClick(() => this.promptRenameList(l.name)));
-    menu.addItem((m) => m.setTitle("上移 / 左移").setIcon("arrow-up").onClick(() => this.store.moveList(l.name, -1)));
-    menu.addItem((m) => m.setTitle("下移 / 右移").setIcon("arrow-down").onClick(() => this.store.moveList(l.name, 1)));
-    menu.addItem((m) => m.setTitle("打开文件").setIcon("file-text").onClick(() => this.openFile(l.path)));
+    menu.addItem((m) => m.setTitle(tr("common.iconColor")).setIcon("palette").onClick(() => new ListAppearanceModal(this.app, this.store, l.name).open()));
+    menu.addItem((m) => m.setTitle(tr("view.renameList")).setIcon("pencil").onClick(() => this.promptRenameList(l.name)));
+    menu.addItem((m) => m.setTitle(tr("view.moveUpLeft")).setIcon("arrow-up").onClick(() => this.store.moveList(l.name, -1)));
+    menu.addItem((m) => m.setTitle(tr("view.moveDownRight")).setIcon("arrow-down").onClick(() => this.store.moveList(l.name, 1)));
+    menu.addItem((m) => m.setTitle(tr("common.openFile")).setIcon("file-text").onClick(() => this.openFile(l.path)));
     menu.addSeparator();
     menu.addItem((m) =>
-      m.setTitle("删除清单").setIcon("trash-2").onClick(() => {
+      m.setTitle(tr("common.deleteList")).setIcon("trash-2").onClick(() => {
         new ConfirmModal(this.app, {
-          title: "删除清单",
-          message: `确定删除清单「${l.name}」及其 ${l.tasks.length} 条事项吗？`,
-          confirmText: "删除",
+          title: tr("common.deleteList"),
+          message: tr("view.deleteTheListAndItsTasks", { count: l.tasks.length, name: l.name }),
+          confirmText: tr("common.delete"),
           danger: true,
           onConfirm: async () => {
             await this.store.deleteList(l.name);
@@ -802,7 +842,7 @@ export class ShixuView extends ItemView {
               this.activeListName = null;
               this.section = "list";
             }
-            new Notice(`已删除「${l.name}」`);
+            new Notice(tr("view.deletedList", { name: l.name }));
           },
         }).open();
       })
@@ -876,7 +916,7 @@ export class ShixuView extends ItemView {
 
   private sortLabel(): string {
     const m = this.sortMode();
-    return m === "smart" ? "重要优先" : m === "time" ? "时间优先" : "手动排序";
+    return m === "smart" ? tr("common.priorityFirst") : m === "time" ? tr("common.dateFirst") : tr("common.manual");
   }
 
   // ---------- 顶部栏 ----------
@@ -886,12 +926,12 @@ export class ShixuView extends ItemView {
     const menu = new Menu();
 
     if (this.section === "day") {
-      menu.addItem((m) => m.setTitle("前一天").setIcon("chevron-left").onClick(() => { this.planOffset -= 1; this.render(); }));
-      menu.addItem((m) => m.setTitle("回到今天").setIcon("sun").onClick(() => { this.planOffset = 0; this.render(); }));
-      menu.addItem((m) => m.setTitle("后一天").setIcon("chevron-right").onClick(() => { this.planOffset += 1; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("common.previousDay")).setIcon("chevron-left").onClick(() => { this.planOffset -= 1; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("common.backToToday")).setIcon("sun").onClick(() => { this.planOffset = 0; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("common.nextDay")).setIcon("chevron-right").onClick(() => { this.planOffset += 1; this.render(); }));
       menu.addSeparator();
       for (const sp of [1, 3, 7] as const) {
-        const lbl = sp === 1 ? "仅今天" : `近${sp}天`;
+        const lbl = sp === 1 ? tr("common.todayOnly") : tr("view.daySpan", { sp });
         menu.addItem((m) =>
           m.setTitle((this.daySpan() === sp ? "✓ " : "") + lbl).onClick(async () => {
             this.store.getSettings().daySpan = sp;
@@ -901,41 +941,41 @@ export class ShixuView extends ItemView {
         );
       }
       menu.addSeparator();
-      menu.addItem((m) => m.setTitle("复制今日日报").setIcon("copy").onClick(async () => {
-        try { await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store)); new Notice("今日日报已复制"); } catch (e) { console.debug(e); }
+      menu.addItem((m) => m.setTitle(tr("common.copyDailyReport")).setIcon("copy").onClick(async () => {
+        try { await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store)); new Notice(tr("view.dailyReportCopied")); } catch (e) { console.debug(e); }
       }));
     } else if (this.section === "week") {
-      menu.addItem((m) => m.setTitle("上一周").setIcon("chevron-left").onClick(() => { this.planOffset -= 7; this.render(); }));
-      menu.addItem((m) => m.setTitle("回到本周").setIcon("calendar-days").onClick(() => { this.planOffset = 0; this.render(); }));
-      menu.addItem((m) => m.setTitle("下一周").setIcon("chevron-right").onClick(() => { this.planOffset += 7; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("view.previousWeek")).setIcon("chevron-left").onClick(() => { this.planOffset -= 7; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("view.backToThisWeek")).setIcon("calendar-days").onClick(() => { this.planOffset = 0; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("view.nextWeekMenu")).setIcon("chevron-right").onClick(() => { this.planOffset += 7; this.render(); }));
     } else if (this.section === "month") {
       const y = this.monthCursor.getFullYear();
       const mIdx = this.monthCursor.getMonth();
-      menu.addItem((m) => m.setTitle("上一个月").setIcon("chevron-left").onClick(() => {
+      menu.addItem((m) => m.setTitle(tr("view.previousMonth")).setIcon("chevron-left").onClick(() => {
         this.monthCursor = new Date(y, mIdx - 1, 1); this.monthSelectedDate = fmtDate(this.monthCursor); this.needScrollMonthToSelected = true; this.render();
       }));
-      menu.addItem((m) => m.setTitle("回到本月").setIcon("calendar").onClick(() => {
+      menu.addItem((m) => m.setTitle(tr("view.backToThisMonth")).setIcon("calendar").onClick(() => {
         const d = new Date(); this.monthCursor = new Date(d.getFullYear(), d.getMonth(), 1); this.monthSelectedDate = today(); this.needScrollMonthToSelected = true; this.render();
       }));
-      menu.addItem((m) => m.setTitle("下一个月").setIcon("chevron-right").onClick(() => {
+      menu.addItem((m) => m.setTitle(tr("view.nextMonthMenu")).setIcon("chevron-right").onClick(() => {
         this.monthCursor = new Date(y, mIdx + 1, 1); this.monthSelectedDate = fmtDate(this.monthCursor); this.needScrollMonthToSelected = true; this.render();
       }));
       menu.addSeparator();
-      menu.addItem((m) => m.setTitle(this.monthOnlyDone ? "✓ 仅看已完成" : "仅看已完成").onClick(() => {
+      menu.addItem((m) => m.setTitle(this.monthOnlyDone ? tr("view.completedOnlyChecked") : tr("view.completedOnlyMenu")).onClick(() => {
         this.monthOnlyDone = !this.monthOnlyDone; this.render();
       }));
-      menu.addItem((m) => m.setTitle("复制本月月报").setIcon("copy").onClick(async () => {
-        try { await navigator.clipboard.writeText(buildMonthlyMarkdownReport(this.store, y, mIdx)); new Notice("本月月报已复制"); } catch (e) { console.debug(e); }
+      menu.addItem((m) => m.setTitle(tr("view.copyMonthlyReport")).setIcon("copy").onClick(async () => {
+        try { await navigator.clipboard.writeText(buildMonthlyMarkdownReport(this.store, y, mIdx)); new Notice(tr("view.monthlyReportCopied")); } catch (e) { console.debug(e); }
       }));
     } else if (this.section === "schedule") {
-      menu.addItem((m) => m.setTitle("前一天").setIcon("chevron-left").onClick(() => { this.scheduleOffset -= 1; this.render(); }));
-      menu.addItem((m) => m.setTitle("回到今天").setIcon("clock").onClick(() => { this.scheduleOffset = 0; this.render(); }));
-      menu.addItem((m) => m.setTitle("后一天").setIcon("chevron-right").onClick(() => { this.scheduleOffset += 1; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("common.previousDay")).setIcon("chevron-left").onClick(() => { this.scheduleOffset -= 1; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("common.backToToday")).setIcon("clock").onClick(() => { this.scheduleOffset = 0; this.render(); }));
+      menu.addItem((m) => m.setTitle(tr("common.nextDay")).setIcon("chevron-right").onClick(() => { this.scheduleOffset += 1; this.render(); }));
     }
 
     if (this.section !== "month" && this.section !== "memo" && this.section !== "stats") {
       menu.addSeparator();
-      menu.addItem((m) => m.setTitle(this.hideDone() ? "显示已完成" : "隐藏已完成").setIcon("eye").onClick(async () => {
+      menu.addItem((m) => m.setTitle(this.hideDone() ? tr("view.showCompleted") : tr("common.hideCompleted")).setIcon("eye").onClick(async () => {
         const st = this.store.getSettings();
         st.hideDoneByView = st.hideDoneByView || { tasks: true, plan: true, month: false };
         st.hideDoneByView[this.hideKey()] = !this.hideDone();
@@ -943,14 +983,14 @@ export class ShixuView extends ItemView {
         this.render();
       }));
       if (this.section !== "schedule") {
-        menu.addItem((m) => m.setTitle(`切换排序（当前：${this.sortLabel()}）`).setIcon("arrow-up-down").onClick(async () => {
+        menu.addItem((m) => m.setTitle(tr("view.changeSortCurrent", { sort: this.sortLabel() })).setIcon("arrow-up-down").onClick(async () => {
           const st = this.store.getSettings();
           const cur = this.sortMode();
           st.sortMode = cur === "smart" ? "time" : cur === "time" ? "manual" : "smart";
           await this.saveSettings();
           this.render();
         }));
-        menu.addItem((m) => m.setTitle(this.batchMode ? "退出批量模式" : "批量管理").setIcon("check-square").onClick(() => {
+        menu.addItem((m) => m.setTitle(this.batchMode ? tr("view.exitBatchMode") : tr("view.batchEdit")).setIcon("check-square").onClick(() => {
           this.batchMode = !this.batchMode;
           this.batchIds.clear();
           this.render();
@@ -960,14 +1000,14 @@ export class ShixuView extends ItemView {
 
     if (this.store.canUndo) {
       menu.addSeparator();
-      menu.addItem((m) => m.setTitle(`撤销：${this.store.lastUndoLabel}`).setIcon("undo-2").onClick(() => void this.doUndo()));
+      menu.addItem((m) => m.setTitle(tr("view.undoLabel", { lastUndoLabel: this.store.lastUndoLabel })).setIcon("undo-2").onClick(() => void this.doUndo()));
     }
     menu.showAtMouseEvent(ev);
   }
 
   private buildHeader(el: HTMLElement) {
     const titleWrap = el.createDiv("sx-title-wrap");
-    const menuBtn = titleWrap.createEl("button", { cls: "sx-mobile-menu-btn", title: "菜单" });
+    const menuBtn = titleWrap.createEl("button", { cls: "sx-mobile-menu-btn", title: tr("view.menu") });
     setIcon(menuBtn, "menu");
     menuBtn.addEventListener("click", () => {
       this.mobileNavOpen = !this.mobileNavOpen;
@@ -978,15 +1018,15 @@ export class ShixuView extends ItemView {
       if (l) {
         const ic = titleWrap.createSpan("sx-list-ic c-" + this.store.colorOf(l.name));
         setIcon(ic, this.store.iconOf(l.name));
-        ic.title = "更改图标与主题色";
+        ic.title = tr("view.changeIconColor");
         ic.addEventListener("click", () => new ListAppearanceModal(this.app, this.store, l.name).open());
         titleWrap.createDiv("sx-title").setText(l.name);
       } else {
-        titleWrap.createDiv("sx-title").setText("清单");
+        titleWrap.createDiv("sx-title").setText(tr("view.listTitle"));
       }
     } else {
       const s = SECTIONS.find((x) => x.key === this.section);
-      titleWrap.createDiv("sx-title").setText(s ? s.label : "时序");
+      titleWrap.createDiv("sx-title").setText(s ? s.label : tr("common.shixu"));
     }
 
     const nav = el.createDiv("sx-nav");
@@ -1001,15 +1041,15 @@ export class ShixuView extends ItemView {
 
     if (this.section === "list") {
       const layout = this.boardLayout();
-      const sw = nav.createEl("button", { cls: "sx-btn", title: "切换专注列表与多列看板" });
+      const sw = nav.createEl("button", { cls: "sx-btn", title: tr("view.switchBetweenListAndBoard") });
       setIcon(sw.createSpan("sx-btn-ic"), layout === "list" ? "columns" : "list");
-      sw.createSpan().setText(layout === "list" ? "看板" : "列表");
+      sw.createSpan().setText(layout === "list" ? tr("view.board") : tr("view.listLayout"));
       sw.addEventListener("click", () => {
       void (async () => {
         this.store.getSettings().boardLayout = layout === "list" ? "kanban" : "list";
         await this.saveSettings();
         this.render();
-      
+
       })();
     });
     }
@@ -1017,13 +1057,13 @@ export class ShixuView extends ItemView {
     if (this.section === "month") {
       const y = this.monthCursor.getFullYear();
       const m = this.monthCursor.getMonth();
-      titleWrap.querySelector(".sx-title")?.setText(`${y}年${m + 1}月`);
+      titleWrap.querySelector(".sx-title")?.setText(fmtMonth(y, m));
       navBtn("‹", () => {
         this.monthCursor = new Date(y, m - 1, 1);
         this.monthSelectedDate = fmtDate(this.monthCursor);
         this.needScrollMonthToSelected = true;
       });
-      navBtn("本月", () => {
+      navBtn(tr("common.thisMonth"), () => {
         const d = new Date();
         this.monthCursor = new Date(d.getFullYear(), d.getMonth(), 1);
         this.monthSelectedDate = today();
@@ -1034,68 +1074,68 @@ export class ShixuView extends ItemView {
         this.monthSelectedDate = fmtDate(this.monthCursor);
         this.needScrollMonthToSelected = true;
       });
-      const mRep = nav.createEl("button", { cls: "sx-btn", title: "复制本月月报（Markdown）" });
+      const mRep = nav.createEl("button", { cls: "sx-btn", title: tr("view.copyMonthlyReportMarkdown") });
       setIcon(mRep.createSpan("sx-btn-ic"), "copy");
-      mRep.createSpan().setText("月报");
+      mRep.createSpan().setText(tr("view.monthlyReportButton"));
       mRep.addEventListener("click", () => {
       void (async () => {
         try {
           await navigator.clipboard.writeText(buildMonthlyMarkdownReport(this.store, y, m));
-          new Notice(`${y}年${m + 1}月月报已复制到剪贴板`);
+          new Notice(tr("view.reportForCopiedToClipboard", { month: fmtMonth(y, m) }));
         } catch {
-          new Notice("已生成月报");
+          new Notice(tr("view.monthlyReportGenerated"));
         }
-      
+
       })();
     });
     }
 
     if (this.section === "day") {
       navBtn("‹", () => (this.planOffset -= 1));
-      navBtn("今天", () => (this.planOffset = 0));
+      navBtn(tr("common.today"), () => (this.planOffset = 0));
       navBtn("›", () => (this.planOffset += 1));
 
       const spanWrap = nav.createDiv("sx-seg-group");
       for (const sp of [1, 3, 7] as const) {
         const b = spanWrap.createEl("button", {
           cls: "sx-seg-btn" + (this.daySpan() === sp ? " is-on" : ""),
-          text: sp === 1 ? "仅今天" : `近${sp}天`,
+          text: sp === 1 ? tr("common.todayOnly") : tr("view.daySpan", { sp }),
         });
         b.addEventListener("click", () => {
       void (async () => {
           this.store.getSettings().daySpan = sp;
           await this.saveSettings();
           this.render();
-        
+
       })();
     });
       }
 
-      const repBtn = nav.createEl("button", { cls: "sx-btn", title: "复制今日日报" });
+      const repBtn = nav.createEl("button", { cls: "sx-btn", title: tr("common.copyDailyReport") });
       setIcon(repBtn.createSpan("sx-btn-ic"), "copy");
-      repBtn.createSpan().setText("日报");
+      repBtn.createSpan().setText(tr("view.dailyReportButton"));
       repBtn.addEventListener("click", () => {
       void (async () => {
         try {
           await navigator.clipboard.writeText(buildDailyMarkdownReport(this.store));
-          new Notice("今日日报已复制到剪贴板");
+          new Notice(tr("common.dailyReportCopiedToClipboard"));
         } catch {
-          new Notice("已生成日报");
+          new Notice(tr("common.dailyReportGenerated"));
         }
-      
+
       })();
     });
     }
 
     if (this.section === "week") {
       navBtn("‹", () => (this.planOffset -= 7));
-      navBtn("本周", () => (this.planOffset = 0));
+      navBtn(tr("common.thisWeek"), () => (this.planOffset = 0));
       navBtn("›", () => (this.planOffset += 7));
     }
 
     if (this.section === "schedule") {
       navBtn("‹", () => (this.scheduleOffset -= 1));
-      navBtn("今天", () => (this.scheduleOffset = 0));
+      navBtn(tr("common.today"), () => (this.scheduleOffset = 0));
       navBtn("›", () => (this.scheduleOffset += 1));
     }
 
@@ -1113,7 +1153,7 @@ export class ShixuView extends ItemView {
           st.sortMode = cur === "smart" ? "time" : cur === "time" ? "manual" : "smart";
           await this.saveSettings();
           this.render();
-        
+
       })();
     });
       }
@@ -1121,7 +1161,7 @@ export class ShixuView extends ItemView {
       if (this.section !== "month" && this.section !== "schedule") {
         const batchBtn = nav.createEl("button", { cls: "sx-btn" + (this.batchMode ? " is-active-btn" : "") });
         setIcon(batchBtn.createSpan("sx-btn-ic"), "check-square");
-        batchBtn.createSpan().setText(this.batchMode ? "退出批量" : "批量");
+        batchBtn.createSpan().setText(this.batchMode ? tr("view.exitBatch") : tr("view.batch"));
         batchBtn.addEventListener("click", () => {
           this.batchMode = !this.batchMode;
           this.batchIds.clear();
@@ -1132,7 +1172,7 @@ export class ShixuView extends ItemView {
       if (this.store.canUndo) {
         const undoBtn = nav.createEl("button", { cls: "sx-btn sx-undo-btn", title: this.store.lastUndoLabel });
         setIcon(undoBtn.createSpan("sx-btn-ic"), "undo-2");
-        undoBtn.createSpan().setText("撤销");
+        undoBtn.createSpan().setText(tr("view.undo"));
         undoBtn.addEventListener("click", () => void this.doUndo());
       }
     }
@@ -1142,7 +1182,7 @@ export class ShixuView extends ItemView {
     if (isTaskView) {
       const mSearchBtn = right.createEl("button", {
         cls: "sx-mobile-search-btn" + (this.mobileSearchOpen || this.query ? " is-on" : ""),
-        title: "搜索",
+        title: tr("view.search"),
       });
       setIcon(mSearchBtn, "search");
       mSearchBtn.addEventListener("click", () => {
@@ -1168,7 +1208,7 @@ export class ShixuView extends ItemView {
           this.monthOnlyDone = cb.checked;
           this.render();
         });
-        onlyDone.createSpan().setText("仅已完成");
+        onlyDone.createSpan().setText(tr("view.completedOnly"));
       } else {
         const hide = right.createEl("label", { cls: "sx-toggle" });
         const cb = hide.createEl("input", { type: "checkbox" });
@@ -1180,17 +1220,17 @@ export class ShixuView extends ItemView {
           st.hideDoneByView[this.hideKey()] = cb.checked;
           await this.saveSettings();
           this.render();
-        
+
       })();
     });
-        hide.createSpan().setText("隐藏已完成");
+        hide.createSpan().setText(tr("common.hideCompleted"));
       }
 
-      const mMoreBtn = right.createEl("button", { cls: "sx-mobile-more-btn", title: "更多选项" });
+      const mMoreBtn = right.createEl("button", { cls: "sx-mobile-more-btn", title: tr("view.moreOptions") });
       setIcon(mMoreBtn, "ellipsis");
       mMoreBtn.addEventListener("click", (ev) => this.openMobileMoreMenu(ev as MouseEvent));
 
-      const hdrAdd = right.createEl("button", { cls: "sx-header-add", title: "新建事项 (N)" });
+      const hdrAdd = right.createEl("button", { cls: "sx-header-add", title: tr("view.newTaskN") });
       setIcon(hdrAdd, "plus");
       hdrAdd.addEventListener("click", () => this.openContextAddModal());
     } else if (this.section === "memo") {
@@ -1207,7 +1247,7 @@ export class ShixuView extends ItemView {
     setIcon(wrap.createSpan("sx-search-ic"), "search");
     const input = wrap.createEl("input", { cls: "sx-search", type: "text", placeholder: "" });
     input.value = initial;
-    const clearBtn = wrap.createEl("button", { cls: "sx-search-clear", text: "×", title: "清空" });
+    const clearBtn = wrap.createEl("button", { cls: "sx-search-clear", text: "×", title: tr("view.clear") });
     clearBtn.toggleClass("sx-hidden", !initial);
 
     input.addEventListener("input", () => {
@@ -1262,7 +1302,7 @@ export class ShixuView extends ItemView {
   private buildQuadFilterBar(el: HTMLElement) {
     // 1. 清单下拉筛选
     const sel = el.createEl("select", { cls: "sx-quad-filter-sel" });
-    const allOpt = sel.createEl("option", { text: "全部清单" });
+    const allOpt = sel.createEl("option", { text: tr("view.allLists") });
     allOpt.value = "";
     for (const l of this.store.lists) {
       const opt = sel.createEl("option", { text: l.name });
@@ -1277,7 +1317,7 @@ export class ShixuView extends ItemView {
     const quadTags = this.store.allTags();
     if (quadTags.length) {
       const tagSel = el.createEl("select", { cls: "sx-quad-filter-sel" });
-      const allTagOpt = tagSel.createEl("option", { text: "全部标签" });
+      const allTagOpt = tagSel.createEl("option", { text: tr("view.allTags") });
       allTagOpt.value = "";
       for (const tg of quadTags) {
         const opt = tagSel.createEl("option", { text: `#${tg.tag} (${tg.count})` });
@@ -1294,13 +1334,13 @@ export class ShixuView extends ItemView {
 
     // 2. 日期与排期状态胶囊
     const dateOpts: { key: QuadDateFilter; label: string }[] = [
-      { key: "all", label: "全部" },
-      { key: "today", label: "今天" },
-      { key: "week", label: "本周" },
-      { key: "month", label: "本月" },
-      { key: "overdue", label: "已顺延" },
-      { key: "dated", label: "有日期" },
-      { key: "undated", label: "无日期" },
+      { key: "all", label: tr("common.all") },
+      { key: "today", label: tr("common.today") },
+      { key: "week", label: tr("common.thisWeek") },
+      { key: "month", label: tr("common.thisMonth") },
+      { key: "overdue", label: tr("common.postponed") },
+      { key: "dated", label: tr("view.dated") },
+      { key: "undated", label: tr("common.noDate") },
     ];
     for (const o of dateOpts) {
       const p = el.createEl("button", {
@@ -1321,7 +1361,7 @@ export class ShixuView extends ItemView {
       cls: "sx-quad-date-input" + (this.quadDateFilter === "custom" ? " is-active" : ""),
       type: "date",
       value: this.quadCustomDate,
-      title: "按指定日期筛选",
+      title: tr("view.filterByDate"),
     });
     dateInp.addEventListener("change", () => {
       if (dateInp.value) {
@@ -1336,7 +1376,7 @@ export class ShixuView extends ItemView {
 
     // 有任意筛选条件时展示一键重置 + 命中总数
     if (this.quadListFilter || this.quadDateFilter !== "all" || this.activeTag) {
-      const reset = el.createEl("button", { cls: "sx-filter-pill sx-filter-reset", text: "重置" });
+      const reset = el.createEl("button", { cls: "sx-filter-pill sx-filter-reset", text: tr("view.reset") });
       reset.addEventListener("click", () => {
         this.quadListFilter = "";
         this.quadDateFilter = "all";
@@ -1352,7 +1392,7 @@ export class ShixuView extends ItemView {
           if ((!hideDone || t.status === " ") && this.matchesQuadDateFilter(t) && this.matchesQuery(t, l.name)) matched++;
         }
       }
-      el.createSpan("sx-quad-match-cnt").setText(`共 ${matched} 项`);
+      el.createSpan("sx-quad-match-cnt").setText(tr("view.matchedTasks", { count: matched }));
     }
   }
 
@@ -1400,7 +1440,7 @@ export class ShixuView extends ItemView {
       });
     }
     if (this.query) {
-      const p = el.createEl("button", { cls: "sx-filter-pill is-active", text: `「${this.query}」 ×` });
+      const p = el.createEl("button", { cls: "sx-filter-pill is-active", text: tr("view.queryPill", { query: this.query }) });
       p.addEventListener("click", () => {
         this.query = "";
         this.render();
@@ -1425,7 +1465,7 @@ export class ShixuView extends ItemView {
 
   private buildBatchBar(el: HTMLElement) {
     const ids = [...this.batchIds];
-    el.createSpan("sx-batch-count").setText(`已选择 ${ids.length} 项`);
+    el.createSpan("sx-batch-count").setText(tr("view.selectedCount", { n: ids.length }));
 
     const acts = el.createDiv("sx-batch-acts");
     const run = async (fn: () => Promise<number>, msg: (n: number) => string) => {
@@ -1436,27 +1476,27 @@ export class ShixuView extends ItemView {
       if (n > 0) new Notice(msg(n));
     };
 
-    acts.createEl("button", { cls: "sx-btn-primary sx-btn-xs", text: "完成" }).addEventListener("click", () =>
-      void run(() => this.store.batchComplete(ids), (n) => `已完成 ${n} 条事项`)
+    acts.createEl("button", { cls: "sx-btn-primary sx-btn-xs", text: tr("common.complete") }).addEventListener("click", () =>
+      void run(() => this.store.batchComplete(ids), (n) => tr("view.completedTasks", { count: n }))
     );
-    acts.createEl("button", { cls: "sx-btn sx-btn-xs", text: "今天" }).addEventListener("click", () =>
-      void run(() => this.store.batchPostpone(ids, today()), (n) => `已将 ${n} 条改期到今天`)
+    acts.createEl("button", { cls: "sx-btn sx-btn-xs", text: tr("common.today") }).addEventListener("click", () =>
+      void run(() => this.store.batchPostpone(ids, today()), (n) => tr("view.movedTasksToToday", { count: n }))
     );
-    acts.createEl("button", { cls: "sx-btn sx-btn-xs", text: "明天" }).addEventListener("click", () =>
-      void run(() => this.store.batchPostpone(ids, fmtDate(addDays(parseDateOrToday(today()), 1))), (n) => `已将 ${n} 条改期到明天`)
+    acts.createEl("button", { cls: "sx-btn sx-btn-xs", text: tr("common.tomorrow") }).addEventListener("click", () =>
+      void run(() => this.store.batchPostpone(ids, fmtDate(addDays(parseDateOrToday(today()), 1))), (n) => tr("view.movedTasksToTomorrow", { count: n }))
     );
 
     const moveSel = acts.createEl("select", { cls: "sx-btn sx-btn-xs" });
-    moveSel.createEl("option", { value: "", text: "移动到…" });
+    moveSel.createEl("option", { value: "", text: tr("view.moveTo") });
     for (const l of this.store.lists) moveSel.createEl("option", { value: l.name, text: l.name });
     moveSel.addEventListener("change", () => {
       if (!moveSel.value) return;
       const target = moveSel.value;
-      void run(() => this.store.batchMove(ids, target), (n) => `已移动 ${n} 条到「${target}」`);
+      void run(() => this.store.batchMove(ids, target), (n) => tr("view.movedTasksTo", { count: n, target }));
     });
 
-    acts.createEl("button", { cls: "sx-btn sx-btn-xs sx-btn-danger", text: "删除" }).addEventListener("click", () =>
-      void run(() => this.store.batchDelete(ids), (n) => `已删除 ${n} 条事项`)
+    acts.createEl("button", { cls: "sx-btn sx-btn-xs sx-btn-danger", text: tr("common.delete") }).addEventListener("click", () =>
+      void run(() => this.store.batchDelete(ids), (n) => tr("view.deletedTasks", { count: n }))
     );
   }
 
@@ -1534,7 +1574,7 @@ export class ShixuView extends ItemView {
       head.createSpan("sx-col-name").setText(l.name);
       head.createSpan("sx-col-count").setText(String(openCount));
 
-      const addSecBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: `在「${l.name}」新建事项` });
+      const addSecBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskIn", { name: l.name }) });
       setIcon(addSecBtn, "plus");
       addSecBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -1590,7 +1630,7 @@ export class ShixuView extends ItemView {
     const allCol = board.createDiv("sx-col sx-col-all");
     const allHead = allCol.createDiv("sx-col-head");
     setIcon(allHead.createSpan("sx-col-head-ic"), "layers");
-    allHead.createSpan("sx-col-name").setText("全部");
+    allHead.createSpan("sx-col-name").setText(tr("common.all"));
     allHead.createSpan("sx-col-count").setText(String(sortedAll.filter((it) => it.task.status === " ").length));
     const allBody = allCol.createDiv("sx-col-body");
     allBody.dataset.scrollKey = "col:__all__";
@@ -1616,7 +1656,7 @@ export class ShixuView extends ItemView {
       const ordered = this.sortRows(l.tasks.map((task) => ({ list: l, task }))).filter((r) => this.visibleInBoard(r.task));
       head.createSpan("sx-col-count").setText(String(ordered.filter((r) => r.task.status === " ").length));
 
-      const addColBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: `在「${l.name}」新建事项` });
+      const addColBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskIn", { name: l.name }) });
       setIcon(addColBtn, "plus");
       addColBtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -1637,7 +1677,7 @@ export class ShixuView extends ItemView {
 
     const addCol = board.createDiv("sx-col sx-col-add");
     setIcon(addCol.createSpan("sx-add-ic"), "plus");
-    addCol.createSpan().setText("新建清单");
+    addCol.createSpan().setText(tr("common.newList"));
     addCol.addEventListener("click", () => this.promptNewList());
   }
 
@@ -1669,7 +1709,7 @@ export class ShixuView extends ItemView {
       const body = sec.createDiv("sx-list-sec-body");
       this.renderTaskGroup(body, rows, `undated:${l.name}`, l.name);
     }
-    if (!totalShown) this.renderEmpty(wrap, "暂无待排期事项");
+    if (!totalShown) this.renderEmpty(wrap, tr("view.noUnscheduledTasks"));
   }
 
   // ---------- 3.「我的一天」：时光序式临近多日层叠聚焦流 ----------
@@ -1719,11 +1759,18 @@ export class ShixuView extends ItemView {
         });
       }
 
-      const md = `${dateObj.getMonth() + 1}月${dateObj.getDate()}日`;
-      const rel = d === todayStr ? "今天" : diffDays(todayStr, d) === 1 ? "明天" : diffDays(todayStr, d) === 2 ? "后天" : "";
+      const md = fmtMonthDay(dateObj);
+      const rel =
+        d === todayStr
+          ? tr("common.today")
+          : diffDays(todayStr, d) === 1
+            ? tr("common.tomorrow")
+            : diffDays(todayStr, d) === 2
+              ? tr("common.in2Days")
+              : "";
       head.createSpan("sx-day-card-title").setText(rel ? `${rel} · ${md} ${WEEKDAYS[dateObj.getDay()]}` : `${md} ${WEEKDAYS[dateObj.getDay()]}`);
       head.createSpan("sx-col-count").setText(String(openCount));
-      const dayAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: `在 ${d} 新建事项` });
+      const dayAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskOn", { d }) });
       setIcon(dayAdd, "plus");
       dayAdd.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -1740,7 +1787,7 @@ export class ShixuView extends ItemView {
 
       if (!collapsed) {
         const body = card.createDiv("sx-day-card-body");
-        if (!visibleRows.length) body.createDiv("sx-empty sx-empty-compact").setText("暂无事项");
+        if (!visibleRows.length) body.createDiv("sx-empty sx-empty-compact").setText(tr("common.noTasks"));
         else for (const r of visibleRows) this.buildTask(body, r.list, r.task, 0, undefined, d);
       }
     }
@@ -1779,10 +1826,10 @@ export class ShixuView extends ItemView {
       this.bindDateDropTarget(card, d);
 
       const head = card.createDiv("sx-day-card-head");
-      const md = `${dateObj.getMonth() + 1}月${dateObj.getDate()}日`;
-      head.createSpan("sx-day-card-title").setText(`${WEEKDAYS[dateObj.getDay()]} · ${md}${isToday ? "（今天）" : ""}`);
+      const md = fmtMonthDay(dateObj);
+      head.createSpan("sx-day-card-title").setText(`${WEEKDAYS[dateObj.getDay()]} · ${md}${isToday ? tr("view.todaySuffix") : ""}`);
       head.createSpan("sx-col-count").setText(String(openCount));
-      const wkAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: `在 ${d} 新建事项` });
+      const wkAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskOn", { d }) });
       setIcon(wkAdd, "plus");
       wkAdd.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -1790,7 +1837,7 @@ export class ShixuView extends ItemView {
       });
 
       const body = card.createDiv("sx-day-card-body");
-      if (!sorted.length) body.createDiv("sx-empty sx-empty-compact").setText("暂无事项");
+      if (!sorted.length) body.createDiv("sx-empty sx-empty-compact").setText(tr("common.noTasks"));
       else for (const r of sorted) this.buildTask(body, r.list, r.task, 0, undefined, d);
     }
   }
@@ -1856,13 +1903,13 @@ export class ShixuView extends ItemView {
     const left = split.createDiv("sx-hm-panel");
     const summary = left.createDiv("sx-hm-summary");
     const sumLeft = summary.createDiv("sx-hm-sum-left");
-    sumLeft.createDiv("sx-hm-stat").setText(`本月完成 ${monthDoneTotal} 项`);
-    sumLeft.createDiv("sx-hm-stat-sub").setText(`活跃 ${activeDays} 天`);
+    sumLeft.createDiv("sx-hm-stat").setText(tr("view.doneThisMonth", { monthDoneTotal }));
+    sumLeft.createDiv("sx-hm-stat-sub").setText(tr("view.activeDays", { count: activeDays }));
     const mNav = summary.createDiv("sx-hm-mobile-nav");
     mNav.createEl("button", { cls: "sx-hm-mnav-btn", text: "‹" }).addEventListener("click", () => {
       this.monthCursor = new Date(y, m - 1, 1); this.monthSelectedDate = fmtDate(this.monthCursor); this.needScrollMonthToSelected = true; this.render();
     });
-    mNav.createEl("button", { cls: "sx-hm-mnav-btn", text: "本月" }).addEventListener("click", () => {
+    mNav.createEl("button", { cls: "sx-hm-mnav-btn", text: tr("common.thisMonth") }).addEventListener("click", () => {
       const d = new Date(); this.monthCursor = new Date(d.getFullYear(), d.getMonth(), 1); this.monthSelectedDate = today(); this.needScrollMonthToSelected = true; this.render();
     });
     mNav.createEl("button", { cls: "sx-hm-mnav-btn", text: "›" }).addEventListener("click", () => {
@@ -1870,7 +1917,7 @@ export class ShixuView extends ItemView {
     });
 
     const calGrid = left.createDiv("sx-hm-grid");
-    for (const w of ["一", "二", "三", "四", "五", "六", "日"]) {
+    for (const w of tr("date.weekdaysMin", { returnObjects: true })) {
       calGrid.createDiv("sx-hm-wd").setText(w);
     }
     for (let i = 0; i < offset; i++) calGrid.createDiv("sx-hm-cell is-blank");
@@ -1886,7 +1933,7 @@ export class ShixuView extends ItemView {
           (ds === todayStr ? " is-today" : "") +
           (ds === this.monthSelectedDate ? " is-selected" : "")
       );
-      cell.title = `${ds}：已完成 ${doneN} 项，待办 ${openN} 项`;
+      cell.title = tr("view.heatmapTooltip", { ds, doneN, openN });
       this.bindDateDropTarget(cell, ds);
 
       cell.createSpan("sx-hm-num").setText(String(d));
@@ -1901,9 +1948,9 @@ export class ShixuView extends ItemView {
 
     // 热力图例
     const legend = left.createDiv("sx-hm-legend");
-    legend.createSpan().setText("少");
+    legend.createSpan().setText(tr("view.heatmapLess"));
     for (let lv = 0; lv <= 4; lv++) legend.createSpan(`sx-hm-leg-box hm-${lv}`);
-    legend.createSpan().setText("多");
+    legend.createSpan().setText(tr("view.heatmapMore"));
 
     // 右侧：整月连续滚动明细流（选中日居中显示，上边为前一天，下边为后一天）
     const right = split.createDiv("sx-month-stream");
@@ -1935,10 +1982,15 @@ export class ShixuView extends ItemView {
       this.bindDateDropTarget(card, ds);
 
       const head = card.createDiv("sx-day-card-head");
-      head.createSpan("sx-day-card-title").setText(`${dObj.getMonth() + 1}月${dObj.getDate()}日 ${WEEKDAYS[dObj.getDay()]}${ds === todayStr ? " · 今天" : ""}`);
-      const badgeText = doneN > 0 ? `完成 ${doneN}` + (openN > 0 ? ` · 待办 ${openN}` : "") : openN > 0 ? `待办 ${openN}` : "空闲";
+      head.createSpan("sx-day-card-title").setText(`${fmtMonthDay(dObj)} ${WEEKDAYS[dObj.getDay()]}${ds === todayStr ? tr("common.todaySuffix") : ""}`);
+      const badgeText =
+        doneN > 0
+          ? tr("view.badgeDone", { doneN }) + (openN > 0 ? tr("view.badgeOpenSuffix", { openN }) : "")
+          : openN > 0
+            ? tr("view.badgeOpen", { openN })
+            : tr("view.free");
       head.createSpan("sx-col-count").setText(badgeText);
-      const mAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: `在 ${ds} 新建事项` });
+      const mAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newTaskOn", { ds }) });
       setIcon(mAdd, "plus");
       mAdd.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -1947,7 +1999,7 @@ export class ShixuView extends ItemView {
 
       const body = card.createDiv("sx-day-card-body");
       if (!rows.length) {
-        body.createDiv("sx-empty sx-empty-compact").setText("当日无事项");
+        body.createDiv("sx-empty sx-empty-compact").setText(tr("view.noTasksOnThisDay"));
       } else {
         for (const r of rows) this.buildTask(body, r.list, r.task, 0, undefined, ds);
       }
@@ -1968,7 +2020,7 @@ export class ShixuView extends ItemView {
     const hideDone = this.hideDone();
 
     const dayHead = wrap.createDiv("sx-timeline-datebar");
-    dayHead.createSpan("sx-timeline-date").setText(`${dStr} ${WEEKDAYS[dateObj.getDay()]}${isToday ? " · 今天" : ""}`);
+    dayHead.createSpan("sx-timeline-date").setText(`${dStr} ${WEEKDAYS[dateObj.getDay()]}${isToday ? tr("common.todaySuffix") : ""}`);
 
     const allDayRows: { list: ListInfo; task: TaskNode }[] = [];
     const byHour = new Map<number, { list: ListInfo; task: TaskNode }[]>();
@@ -1992,7 +2044,7 @@ export class ShixuView extends ItemView {
     // 全天 / 未定具体时间区（可拖到下方小时槽位自动设时间）
     const allDayCard = wrap.createDiv("sx-timeline-allday");
     const adHead = allDayCard.createDiv("sx-timeline-allday-head");
-    adHead.createSpan().setText("全天 / 未定时间");
+    adHead.createSpan().setText(tr("view.allDayNoTime"));
     adHead.createSpan("sx-col-count").setText(String(allDayRows.length));
     if (allDayRows.length) {
       const adBody = allDayCard.createDiv("sx-timeline-allday-body");
@@ -2030,9 +2082,9 @@ export class ShixuView extends ItemView {
         if (taskId) {
           ev.preventDefault();
           await this.store.update(taskId, { due: dStr, time: hourStr });
-          new Notice(`已排期至 ${hourStr}`);
+          new Notice(tr("view.scheduledFor", { hourStr }));
         }
-      
+
       })();
     });
 
@@ -2075,10 +2127,10 @@ export class ShixuView extends ItemView {
   private renderQuadrant(board: HTMLElement) {
     const hideDone = !this.query && this.hideDone();
     const quads: { title: string; idx: string; cls: string; test: (t: TaskNode) => boolean; imp: boolean; urg: boolean }[] = [
-      { title: "重要且紧急", idx: "Ⅰ", cls: "q1", imp: true, urg: true, test: (t) => t.important && t.urgent },
-      { title: "重要不紧急", idx: "Ⅱ", cls: "q2", imp: true, urg: false, test: (t) => t.important && !t.urgent },
-      { title: "紧急不重要", idx: "Ⅲ", cls: "q3", imp: false, urg: true, test: (t) => !t.important && t.urgent },
-      { title: "不重要不紧急", idx: "Ⅳ", cls: "q4", imp: false, urg: false, test: (t) => !t.important && !t.urgent },
+      { title: tr("common.importantUrgent"), idx: "Ⅰ", cls: "q1", imp: true, urg: true, test: (t) => t.important && t.urgent },
+      { title: tr("view.importantNotUrgent"), idx: "Ⅱ", cls: "q2", imp: true, urg: false, test: (t) => t.important && !t.urgent },
+      { title: tr("view.urgentNotImportant"), idx: "Ⅲ", cls: "q3", imp: false, urg: true, test: (t) => !t.important && t.urgent },
+      { title: tr("view.neitherImportantNorUrgent"), idx: "Ⅳ", cls: "q4", imp: false, urg: false, test: (t) => !t.important && !t.urgent },
     ];
     const grid = board.createDiv("sx-quad-grid" + (this.expandedQuad ? " is-zoomed" : ""));
     for (const q of quads) {
@@ -2100,9 +2152,9 @@ export class ShixuView extends ItemView {
         if (taskId) {
           ev.preventDefault();
           await this.store.update(taskId, { important: q.imp, urgent: q.urg });
-          new Notice(`已移入「${q.title}」`);
+          new Notice(tr("view.movedToQuadrant", { title: q.title }));
         }
-      
+
       })();
     });
 
@@ -2123,7 +2175,7 @@ export class ShixuView extends ItemView {
       head.createSpan("sx-col-count").setText(String(sorted.filter((r) => r.task.status === " ").length));
 
       const addDefaultDate = this.quadDateFilter === "today" ? today() : this.quadDateFilter === "custom" ? this.quadCustomDate : undefined;
-      const qAddBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: `在「${q.title}」新建事项` });
+      const qAddBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newTaskInQuadrant", { title: q.title }) });
       setIcon(qAddBtn, "plus");
       qAddBtn.addEventListener("click", () => {
         this.openContextAddModal({
@@ -2134,7 +2186,7 @@ export class ShixuView extends ItemView {
         });
       });
 
-      const zoomBtn = head.createEl("button", { cls: "sx-icon-btn sx-quad-zoom", title: this.expandedQuad ? "还原 2×2" : "聚焦此象限" });
+      const zoomBtn = head.createEl("button", { cls: "sx-icon-btn sx-quad-zoom", title: this.expandedQuad ? tr("view.backTo2x2") : tr("view.focusThisQuadrant") });
       setIcon(zoomBtn, this.expandedQuad ? "minimize-2" : "maximize-2");
       zoomBtn.addEventListener("click", () => {
         this.expandedQuad = this.expandedQuad === q.cls ? null : q.cls;
@@ -2143,7 +2195,7 @@ export class ShixuView extends ItemView {
 
       const body = card.createDiv("sx-quad-body");
       body.dataset.scrollKey = `quad:${q.cls}`;
-      if (!sorted.length) this.renderEmpty(body, "暂无事项");
+      if (!sorted.length) this.renderEmpty(body, tr("common.noTasks"));
       else for (const r of sorted) this.buildTask(body, r.list, r.task, 0);
     }
   }
@@ -2152,13 +2204,14 @@ export class ShixuView extends ItemView {
 
   private renderRepeatBoard(board: HTMLElement) {
     const hideDone = this.hideDone();
-    const buckets: { key: string; icon: string; items: { list: ListInfo; task: TaskNode }[] }[] = [
-      { key: "每天", icon: "sun", items: [] },
-      { key: "每个工作日", icon: "briefcase", items: [] },
-      { key: "每周", icon: "calendar-days", items: [] },
-      { key: "每月", icon: "calendar", items: [] },
-      { key: "每年", icon: "sparkles", items: [] },
-      { key: "自定义", icon: "sliders", items: [] },
+    // key 为标准重复规则（自定义规则归入 "custom"），label 为界面显示名
+    const buckets: { key: string; label: string; icon: string; items: { list: ListInfo; task: TaskNode }[] }[] = [
+      { key: "every day", label: humanRepeat("every day"), icon: "sun", items: [] },
+      { key: "every weekday", label: humanRepeat("every weekday"), icon: "briefcase", items: [] },
+      { key: "every week", label: humanRepeat("every week"), icon: "calendar-days", items: [] },
+      { key: "every month", label: humanRepeat("every month"), icon: "calendar", items: [] },
+      { key: "every year", label: humanRepeat("every year"), icon: "sparkles", items: [] },
+      { key: "custom", label: tr("view.custom"), icon: "sliders", items: [] },
     ];
 
     for (const l of this.store.lists) {
@@ -2166,32 +2219,25 @@ export class ShixuView extends ItemView {
         if (!t.repeat) continue;
         if (hideDone && t.status !== " ") continue;
         if (!this.matchesQuery(t)) continue;
-        const r = humanRepeat(t.repeat);
+        const r = canonicalRepeat(t.repeat);
         const bucket = buckets.find((b) => b.key === r) || buckets[buckets.length - 1];
         bucket.items.push({ list: l, task: t });
       }
     }
 
     for (const b of buckets) {
-      if (b.key === "每年" && !b.items.length) continue;
+      if (b.key === "every year" && !b.items.length) continue;
       const col = board.createDiv("sx-col");
       const head = col.createDiv("sx-col-head");
       setIcon(head.createSpan("sx-col-head-ic"), b.icon);
-      head.createSpan("sx-col-name").setText(b.key);
+      head.createSpan("sx-col-name").setText(b.label);
       head.createSpan("sx-col-count").setText(String(b.items.filter((x) => x.task.status === " ").length));
 
-      const repeatMap: Record<string, string> = {
-        每天: "every day",
-        每个工作日: "every weekday",
-        每周: "every week",
-        每月: "every month",
-        每年: "every year",
-      };
-      if (repeatMap[b.key]) {
-        const repAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: `新建「${b.key}」重复事项` });
+      if (b.key !== "custom") {
+        const repAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newRecurringTask", { label: b.label }) });
         setIcon(repAdd, "plus");
         repAdd.addEventListener("click", () => {
-          this.openContextAddModal({ dateStr: today(), repeat: repeatMap[b.key] });
+          this.openContextAddModal({ dateStr: today(), repeat: b.key });
         });
       }
 
@@ -2203,9 +2249,14 @@ export class ShixuView extends ItemView {
 
   // ---------- 9.「备忘录」（支持拖拽归类 + Ctrl/Cmd+E 切换预览） ----------
 
+  /** 备忘录分类：根目录下的备忘录归入内部键 UNCATEGORIZED（界面显示名见 memoCategoryLabel） */
   private memoCategory(f: TFile): string {
     const folder = this.store.memoFolder;
-    return f.parent?.path === folder ? "未分类" : f.parent?.name || "未分类";
+    return f.parent?.path === folder ? UNCATEGORIZED : f.parent?.name || UNCATEGORIZED;
+  }
+
+  private memoCategoryLabel(c: string): string {
+    return c === UNCATEGORIZED ? tr("view.uncategorized") : c;
   }
 
   private getMemoSubfolders(): string[] {
@@ -2226,7 +2277,7 @@ export class ShixuView extends ItemView {
     const folder = this.store.memoFolder;
     const files = this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(folder + "/"));
     const catSet = new Set<string>([...files.map((f) => this.memoCategory(f)), ...this.getMemoSubfolders()]);
-    const categories = [...catSet].sort((a, b) => (a === "未分类" ? 1 : b === "未分类" ? -1 : a.localeCompare(b, "zh")));
+    const categories = [...catSet].sort((a, b) => (a === UNCATEGORIZED ? 1 : b === UNCATEGORIZED ? -1 : a.localeCompare(b, "zh")));
 
     const wrap = board.createDiv("sx-memo");
     const side = wrap.createDiv("sx-memo-side");
@@ -2254,15 +2305,15 @@ export class ShixuView extends ItemView {
           const f = this.app.vault.getAbstractFileByPath(memoPath);
           if (!(f instanceof TFile)) return;
           if (this.pendingMemoFlush) await this.pendingMemoFlush();
-          const dir = value === "未分类" ? folder : `${folder}/${value}`;
+          const dir = value === UNCATEGORIZED ? folder : `${folder}/${value}`;
           await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
           const target = normalizePath(`${dir}/${f.name}`);
           if (target === f.path) return;
           await this.app.fileManager.renameFile(f, target);
           if (this.selectedMemo === f.path) this.selectedMemo = target;
-          new Notice(`已归类至「${value}」`);
+          new Notice(tr("view.movedToCategory", { category: this.memoCategoryLabel(value) }));
           this.render();
-        
+
       })();
     });
       }
@@ -2276,19 +2327,19 @@ export class ShixuView extends ItemView {
         this.memoFolder = value;
         this.selectedMemo = null;
         this.render();
-      
+
       })();
     });
     };
 
-    mk("全部", null, files.length);
-    for (const c of categories) mk(c, c, files.filter((x) => this.memoCategory(x) === c).length);
+    mk(tr("common.all"), null, files.length);
+    for (const c of categories) mk(this.memoCategoryLabel(c), c, files.filter((x) => this.memoCategory(x) === c).length);
 
     const addCat = side.createDiv("sx-rail-item sx-rail-add");
-    addCat.setText("＋ 新建分类");
+    addCat.setText(tr("view.newCategory"));
     addCat.addEventListener("click", () => {
       new TextPromptModal(this.app, {
-        title: "新建备忘录分类",
+        title: tr("view.newMemoCategory"),
         onSubmit: async (name) => {
           const safe = name.replace(/[\\/:*?"<>|]/g, "_");
           await this.app.vault.createFolder(normalizePath(`${folder}/${safe}`)).catch(() => {});
@@ -2308,11 +2359,11 @@ export class ShixuView extends ItemView {
 
     const addBtn = listEl.createDiv("sx-memo-add");
     setIcon(addBtn.createSpan("sx-btn-ic"), "plus");
-    addBtn.createSpan().setText("新建备忘录");
+    addBtn.createSpan().setText(tr("common.newMemo"));
     addBtn.addEventListener("click", () => this.createMemo());
 
     if (!shown.length) {
-      this.renderEmpty(listEl, "暂无备忘录");
+      this.renderEmpty(listEl, tr("view.noMemos"));
     } else {
       for (const f of shown) {
         const it = listEl.createDiv("sx-memo-item" + (this.selectedMemo === f.path ? " is-selected" : ""));
@@ -2322,7 +2373,7 @@ export class ShixuView extends ItemView {
           if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
         });
         it.createDiv("sx-memo-title").setText(f.basename);
-        it.createDiv("sx-memo-meta").setText(this.memoCategory(f) + " · " + humanDate(fmtDate(new Date(f.stat.mtime))));
+        it.createDiv("sx-memo-meta").setText(this.memoCategoryLabel(this.memoCategory(f)) + " · " + humanDate(fmtDate(new Date(f.stat.mtime))));
         it.addEventListener("click", () => {
       void (async () => {
           if (this.pendingMemoFlush) {
@@ -2331,7 +2382,7 @@ export class ShixuView extends ItemView {
           }
           this.selectedMemo = f.path;
           this.render();
-        
+
       })();
     });
       }
@@ -2340,7 +2391,7 @@ export class ShixuView extends ItemView {
     const detail = wrap.createDiv("sx-memo-detail");
     const file = shown.find((f) => f.path === this.selectedMemo) || shown[0];
     if (!file) {
-      this.renderEmpty(detail, "选择或新建一条备忘录");
+      this.renderEmpty(detail, tr("view.selectOrCreateAMemo"));
       return;
     }
     this.selectedMemo = file.path;
@@ -2365,7 +2416,7 @@ export class ShixuView extends ItemView {
       const parentPath = file.parent ? file.parent.path : "";
       const target = normalizePath(parentPath ? `${parentPath}/${v}.md` : `${v}.md`);
       if (this.app.vault.getAbstractFileByPath(target)) {
-        new Notice("同名备忘录已存在");
+        new Notice(tr("common.aMemoWithThisNameAlready"));
         title.value = file.basename;
         return;
       }
@@ -2375,13 +2426,13 @@ export class ShixuView extends ItemView {
       })();
     });
 
-    const modeBtn = headRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: this.memoPreview ? "返回编辑" : "预览", title: "Ctrl/Cmd + E" });
+    const modeBtn = headRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: this.memoPreview ? tr("view.memoEdit") : tr("view.preview"), title: "Ctrl/Cmd + E" });
     modeBtn.addEventListener("click", () => {
       void (async () => {
       if (this.pendingMemoFlush) await this.pendingMemoFlush();
       this.memoPreview = !this.memoPreview;
       this.render();
-    
+
       })();
     });
 
@@ -2391,8 +2442,10 @@ export class ShixuView extends ItemView {
 
     const foot = detail.createDiv("sx-memo-foot");
     const statusEl = foot.createSpan("sx-memo-status");
-    const updateCount = (txt: string, suffix = "已同步") => {
-      statusEl.setText(`${txt.replace(/\s/g, "").length} 字 · ${suffix}`);
+    const updateCount = (txt: string, suffix = tr("view.memoSynced")) => {
+      // 中文按字符计数，其他语言按单词计数
+      const count = lang() === "zh" ? txt.replace(/\s/g, "").length : txt.trim() ? txt.trim().split(/\s+/).length : 0;
+      statusEl.setText(tr("view.memoLength", { count, status: suffix }));
     };
 
     const flushSave = async () => {
@@ -2405,7 +2458,7 @@ export class ShixuView extends ItemView {
       await this.app.vault.modify(file, currentVal);
       const nowD = new Date();
       const hm = `${String(nowD.getHours()).padStart(2, "0")}:${String(nowD.getMinutes()).padStart(2, "0")}`;
-      if (statusEl.isConnected) updateCount(currentVal, `已保存 ${hm}`);
+      if (statusEl.isConnected) updateCount(currentVal, tr("view.memoSaved", { hm }));
     };
     this.pendingMemoFlush = flushSave;
 
@@ -2419,7 +2472,7 @@ export class ShixuView extends ItemView {
       ta.addEventListener("input", () => {
         currentVal = ta.value;
         dirty = true;
-        updateCount(currentVal, "保存中…");
+        updateCount(currentVal, tr("view.memoSaving"));
         if (saveTimer !== null) window.clearTimeout(saveTimer);
         saveTimer = window.setTimeout(() => void flushSave(), 600);
       });
@@ -2431,34 +2484,34 @@ export class ShixuView extends ItemView {
     const others = categories.filter((c) => c !== this.memoCategory(file));
     if (others.length) {
       const sel = btns.createEl("select", { cls: "sx-btn" });
-      sel.createEl("option", { text: "移动到分类…", value: "" });
-      for (const o of others) sel.createEl("option", { value: o, text: o });
+      sel.createEl("option", { text: tr("view.moveToCategory"), value: "" });
+      for (const o of others) sel.createEl("option", { value: o, text: this.memoCategoryLabel(o) });
       sel.addEventListener("change", () => {
       void (async () => {
         if (!sel.value) return;
         await flushSave();
-        const dir = sel.value === "未分类" ? folder : `${folder}/${sel.value}`;
+        const dir = sel.value === UNCATEGORIZED ? folder : `${folder}/${sel.value}`;
         await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
         const target = normalizePath(`${dir}/${file.name}`);
         await this.app.fileManager.renameFile(file, target);
         this.selectedMemo = target;
         this.render();
-      
+
       })();
     });
     }
-    btns.createEl("button", { cls: "sx-btn", text: "打开笔记" }).addEventListener("click", () => {
+    btns.createEl("button", { cls: "sx-btn", text: tr("view.openNote") }).addEventListener("click", () => {
       void (async () => {
       await flushSave();
       this.openFile(file.path);
-    
+
       })();
     });
-    btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: "删除" }).addEventListener("click", () => {
+    btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: tr("common.delete") }).addEventListener("click", () => {
       new ConfirmModal(this.app, {
-        title: "删除备忘录",
-        message: `确定删除备忘录「${file.basename}」吗？`,
-        confirmText: "删除",
+        title: tr("view.deleteMemo"),
+        message: tr("view.deleteTheMemo", { basename: file.basename }),
+        confirmText: tr("common.delete"),
         danger: true,
         onConfirm: async () => {
           dirty = false;
@@ -2466,7 +2519,7 @@ export class ShixuView extends ItemView {
           await this.app.fileManager.trashFile(file);
           this.selectedMemo = null;
           this.render();
-          new Notice("已删除");
+          new Notice(tr("common.deleted"));
         },
       }).open();
     });
@@ -2474,16 +2527,16 @@ export class ShixuView extends ItemView {
 
   private createMemo() {
     const folder = this.store.memoFolder;
-    const dir = this.memoFolder === null || this.memoFolder === "未分类" ? folder : `${folder}/${this.memoFolder}`;
+    const dir = this.memoFolder === null || this.memoFolder === UNCATEGORIZED ? folder : `${folder}/${this.memoFolder}`;
     new TextPromptModal(this.app, {
-      title: "新建备忘录",
+      title: tr("common.newMemo"),
       onSubmit: async (name) => {
         const safe = name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
         if (!safe) return;
         await this.app.vault.createFolder(normalizePath(dir)).catch(() => {});
         const target = normalizePath(`${dir}/${safe}.md`);
         if (this.app.vault.getAbstractFileByPath(target)) {
-          new Notice("同名备忘录已存在");
+          new Notice(tr("common.aMemoWithThisNameAlready"));
           return;
         }
         const f = await this.app.vault.create(target, "");
@@ -2501,7 +2554,7 @@ export class ShixuView extends ItemView {
     const doneRows = rows.filter((r) => r.task.status !== " ");
 
     if (!openRows.length && !doneRows.length) {
-      this.renderEmpty(container, "暂无事项");
+      this.renderEmpty(container, tr("common.noTasks"));
       return;
     }
 
@@ -2512,7 +2565,7 @@ export class ShixuView extends ItemView {
       const sec = container.createDiv("sx-done-group");
       const head = sec.createDiv("sx-done-head");
       setIcon(head.createSpan("sx-done-chev"), expanded ? "chevron-down" : "chevron-right");
-      head.createSpan().setText(`已完成 (${doneRows.length})`);
+      head.createSpan().setText(tr("view.completedCount", { n: doneRows.length }));
       head.addEventListener("click", () => {
         if (this.expandedDoneCols.has(colKey)) this.expandedDoneCols.delete(colKey);
         else this.expandedDoneCols.add(colKey);
@@ -2525,7 +2578,7 @@ export class ShixuView extends ItemView {
         for (const r of slice) this.buildTask(sec, r.list, r.task, 0);
         if (sortedDone.length > limit) {
           const remain = sortedDone.length - limit;
-          const moreBtn = sec.createEl("button", { cls: "sx-load-more-btn", text: `加载更多（剩余 ${remain} 条）` });
+          const moreBtn = sec.createEl("button", { cls: "sx-load-more-btn", text: tr("view.loadMoreLeft", { remain }) });
           moreBtn.addEventListener("click", () => {
             this.donePageLimits.set(colKey, limit + 30);
             this.render();
@@ -2570,7 +2623,7 @@ export class ShixuView extends ItemView {
           await this.saveSettings();
         }
         await this.store.moveTask(draggedId, inlineListName, taskId);
-      
+
       })();
     });
     }
@@ -2600,7 +2653,7 @@ export class ShixuView extends ItemView {
         ev.preventDefault();
         await this.store.reorderList(fromList, listName);
       }
-    
+
       })();
     });
   }
@@ -2634,9 +2687,9 @@ export class ShixuView extends ItemView {
       if (taskId) {
         ev.preventDefault();
         await this.store.postpone(taskId, dateStr);
-        new Notice(`已改期至 ${humanDate(dateStr)}`);
+        new Notice(tr("view.rescheduledTo", { date: humanDate(dateStr) }));
       }
-    
+
       })();
     });
   }
@@ -2669,7 +2722,7 @@ export class ShixuView extends ItemView {
       } else if (ev.key === "Escape") {
         input.blur();
       }
-    
+
       })();
     });
   }
@@ -2678,7 +2731,7 @@ export class ShixuView extends ItemView {
     raw: string,
     opts: { date?: string; listName?: string; repeat?: string; flags?: { important?: boolean; urgent?: boolean } }
   ) {
-    let target = opts.listName || this.store.lists[0]?.name || "收件箱";
+    let target = opts.listName || this.store.lists[0]?.name || tr("common.inbox");
     let text = raw;
     const mm = /^([^:：]{1,20})[:：]\s*(.+)$/.exec(raw);
     if (mm && this.store.list(mm[1])) {
@@ -2856,22 +2909,25 @@ export class ShixuView extends ItemView {
         const dayIdx = contextDate && contextDate >= t.startDate && contextDate <= t.due
           ? diffDays(t.startDate, contextDate) + 1
           : 0;
-        const spanTxt = dayIdx > 0 ? `${rangeTxt} · 第${dayIdx}/${totalDays}天` : `${rangeTxt} · 共${totalDays}天`;
+        const spanTxt =
+          dayIdx > 0
+            ? tr("view.spanDayOf", { rangeTxt, dayIdx, totalDays })
+            : tr("view.spanTotalDays", { rangeTxt, totalDays });
         meta.createSpan("sx-meta-span" + (isOverdue ? " is-overdue" : "")).setText(spanTxt + (t.time ? ` ${t.time}` : ""));
       } else if (t.due) {
         meta
           .createSpan("sx-meta-due" + (isOverdue ? " is-overdue" : ""))
           .setText(humanDate(t.due) + (t.time ? ` ${t.time}` : ""));
       } else if (t.startDate) {
-        meta.createSpan("sx-meta-span").setText(`${humanDate(t.startDate)}起` + (t.time ? ` ${t.time}` : ""));
+        meta.createSpan("sx-meta-span").setText(tr("view.from", { date: humanDate(t.startDate) }) + (t.time ? ` ${t.time}` : ""));
       } else if (t.time) {
         meta.createSpan("sx-meta-due").setText(t.time);
       }
-      if (od > 0) meta.createSpan("sx-meta-od").setText(`已顺延${od}天`);
+      if (od > 0) meta.createSpan("sx-meta-od").setText(tr("view.postponedDays", { count: od }));
     } else {
       const d = parseDate(t.completedAt);
       const wd = d ? " " + WEEKDAYS[d.getDay()] : "";
-      meta.createSpan().setText((t.status === "x" ? "已完成 " : "已失败 ") + (t.completedAt ? `${t.completedAt}${wd}` : ""));
+      meta.createSpan().setText((t.status === "x" ? tr("view.completedPrefix") : tr("view.failedPrefix")) + (t.completedAt ? `${t.completedAt}${wd}` : ""));
     }
     if (!meta.childElementCount && !meta.textContent) meta.remove();
 
@@ -2952,7 +3008,7 @@ export class ShixuView extends ItemView {
         const showDoneSubs = !!this.query || this.expandedDoneSubs.has(t.id);
         const subToggle = row.createDiv(`sx-sub-done-toggle sx-depth-${Math.min(depth + 1, 4)}`);
         setIcon(subToggle.createSpan("sx-done-chev"), showDoneSubs ? "chevron-down" : "chevron-right");
-        subToggle.createSpan().setText(`已完成子任务 (${doneSubs.length})`);
+        subToggle.createSpan().setText(tr("common.completedSubtasks", { n: doneSubs.length }));
         subToggle.addEventListener("click", (ev) => {
           ev.stopPropagation();
           if (this.expandedDoneSubs.has(t.id)) this.expandedDoneSubs.delete(t.id);
@@ -2968,20 +3024,20 @@ export class ShixuView extends ItemView {
 
   private taskMenu(ev: MouseEvent | { x: number; y: number }, t: TaskNode, list: ListInfo) {
     const menu = new Menu();
-    menu.addItem((m) => m.setTitle(t.status === " " ? "标记完成" : "重新打开").setIcon("check").onClick(() => this.store.toggle(t.id)));
+    menu.addItem((m) => m.setTitle(t.status === " " ? tr("view.markComplete") : tr("common.reopen")).setIcon("check").onClick(() => this.store.toggle(t.id)));
     if (t.status === " ") {
-      menu.addItem((m) => m.setTitle("标记失败").setIcon("x").onClick(() => this.store.toggle(t.id, true)));
+      menu.addItem((m) => m.setTitle(tr("view.markFailed")).setIcon("x").onClick(() => this.store.toggle(t.id, true)));
     }
     menu.addSeparator();
-    menu.addItem((m) => m.setTitle("改期到今天").setIcon("sun").onClick(() => this.store.postpone(t.id, today())));
-    menu.addItem((m) => m.setTitle("改期到明天").setIcon("sunrise").onClick(() => this.store.postpone(t.id, fmtDate(addDays(parseDateOrToday(today()), 1)))));
-    menu.addItem((m) => m.setTitle("顺延一周").setIcon("calendar-plus").onClick(() => this.store.postpone(t.id, fmtDate(addDays(parseDateOrToday(today()), 7)))));
+    menu.addItem((m) => m.setTitle(tr("view.moveToToday")).setIcon("sun").onClick(() => this.store.postpone(t.id, today())));
+    menu.addItem((m) => m.setTitle(tr("view.moveToTomorrow")).setIcon("sunrise").onClick(() => this.store.postpone(t.id, fmtDate(addDays(parseDateOrToday(today()), 1)))));
+    menu.addItem((m) => m.setTitle(tr("view.postponeOneWeek")).setIcon("calendar-plus").onClick(() => this.store.postpone(t.id, fmtDate(addDays(parseDateOrToday(today()), 7)))));
 
     const others = this.store.lists.filter((l) => l.name !== list.name);
     if (others.length) {
       menu.addSeparator();
       menu.addItem((m) => {
-        m.setTitle("移动到清单").setIcon("folder-input");
+        m.setTitle(tr("view.moveToList")).setIcon("folder-input");
         const sub = (m as SubmenuCapableItem).setSubmenu?.();
         if (sub) {
           for (const l of others) {
@@ -2993,16 +3049,16 @@ export class ShixuView extends ItemView {
 
     menu.addSeparator();
     menu.addItem((m) =>
-      m.setTitle("编辑详情").setIcon("edit-3").onClick(() => {
+      m.setTitle(tr("view.editDetails")).setIcon("edit-3").onClick(() => {
         this.selectedId = t.id;
         this.render();
       })
     );
     menu.addItem((m) =>
-      m.setTitle("删除").setIcon("trash-2").onClick(async () => {
+      m.setTitle(tr("common.delete")).setIcon("trash-2").onClick(async () => {
         await this.store.remove(t.id);
         if (this.selectedId === t.id) this.selectedId = null;
-        new Notice("已删除");
+        new Notice(tr("common.deleted"));
       })
     );
     if ("pageX" in ev) {
@@ -3016,7 +3072,7 @@ export class ShixuView extends ItemView {
 
   private buildDetail(el: HTMLElement, list: ListInfo, t: TaskNode) {
     const head = el.createDiv("sx-detail-head");
-    const backBtn = head.createEl("button", { cls: "sx-mobile-back-btn", text: "‹ 返回" });
+    const backBtn = head.createEl("button", { cls: "sx-mobile-back-btn", text: tr("view.back") });
     backBtn.addEventListener("click", () => {
       void this.flushPendingEdits().then(() => {
         this.selectedId = null;
@@ -3027,10 +3083,10 @@ export class ShixuView extends ItemView {
     // 左上角清单胶囊支持直接点击切换所属清单（带主题色底 + 图标 + 下拉箭头）
     const listColor = this.store.colorOf(list.name);
     const listPill = head.createDiv(`sx-detail-listpill sx-detail-list-picker c-${listColor}`);
-    listPill.title = "点击切换所属清单";
+    listPill.title = tr("view.clickToChangeList");
     const ic = listPill.createSpan(`sx-list-ic sx-list-ic-sm c-${listColor}`);
     setIcon(ic, this.store.iconOf(list.name));
-    const ls = listPill.createEl("select", { cls: "sx-detail-list-select", title: "切换所属清单" });
+    const ls = listPill.createEl("select", { cls: "sx-detail-list-select", title: tr("view.changeList") });
     for (const l of this.store.lists) {
       const opt = ls.createEl("option", { text: l.name });
       opt.value = l.name;
@@ -3044,14 +3100,14 @@ export class ShixuView extends ItemView {
         const movedId = await this.store.moveTask(t.id, targetName);
         if (movedId) {
           this.selectedId = movedId;
-          new Notice(`已移动到「${targetName}」`);
+          new Notice(tr("view.movedToListDetail", { targetName }));
         }
       })();
     });
     const listChev = listPill.createSpan("sx-detail-list-chev");
     setIcon(listChev, "chevron-down");
 
-    const close = head.createEl("button", { cls: "sx-icon-btn", title: "关闭" });
+    const close = head.createEl("button", { cls: "sx-icon-btn", title: tr("view.close") });
     setIcon(close, "x");
     close.addEventListener("click", () => {
       this.selectedId = null;
@@ -3059,7 +3115,7 @@ export class ShixuView extends ItemView {
     });
 
     const body = el.createDiv("sx-detail-body");
-    const title = body.createEl("textarea", { cls: "sx-detail-title sx-auto-ta", placeholder: "输入任务名称" });
+    const title = body.createEl("textarea", { cls: "sx-detail-title sx-auto-ta", placeholder: tr("view.taskName") });
     title.rows = 1;
     title.value = t.title;
     const resizeTitle = () => autoSizeTextarea(title, 36, 220);
@@ -3092,8 +3148,8 @@ export class ShixuView extends ItemView {
     });
 
     // 备注区（自动随文字内容调节高度）
-    body.createDiv("sx-detail-label").setText("备注");
-    const note = body.createEl("textarea", { cls: "sx-detail-note sx-auto-ta", placeholder: "输入备注" });
+    body.createDiv("sx-detail-label").setText(tr("view.note"));
+    const note = body.createEl("textarea", { cls: "sx-detail-note sx-auto-ta", placeholder: tr("view.addANote") });
     note.rows = 1;
     note.value = t.note.join("\n");
     window.requestAnimationFrame(() => autoSizeTextarea(note, 38, 320));
@@ -3123,7 +3179,7 @@ export class ShixuView extends ItemView {
     });
 
     const subHead = body.createDiv("sx-detail-subhead");
-    subHead.createDiv("sx-detail-label").setText("子任务");
+    subHead.createDiv("sx-detail-label").setText(tr("view.subtasks"));
     if (t.children.length) {
       const done = t.children.filter((c) => c.status !== " ").length;
       subHead.createSpan("sx-col-count").setText(`${done}/${t.children.length}`);
@@ -3150,7 +3206,7 @@ export class ShixuView extends ItemView {
       const showDone = this.expandedDoneSubs.has(dKey);
       const tog = body.createDiv("sx-sub-done-toggle sx-sub-done-detail");
       setIcon(tog.createSpan("sx-done-chev"), showDone ? "chevron-down" : "chevron-right");
-      tog.createSpan().setText(`已完成子任务 (${doneDetailSubs.length})`);
+      tog.createSpan().setText(tr("common.completedSubtasks", { n: doneDetailSubs.length }));
       tog.addEventListener("click", () => {
         if (this.expandedDoneSubs.has(dKey)) this.expandedDoneSubs.delete(dKey);
         else this.expandedDoneSubs.add(dKey);
@@ -3173,7 +3229,7 @@ export class ShixuView extends ItemView {
         await this.store.addTask(list.name, addSub.value.trim(), t.id);
         addSub.value = "";
       }
-    
+
       })();
     });
 
@@ -3181,14 +3237,14 @@ export class ShixuView extends ItemView {
     // 日期、时间与重复属性分组卡片（柔和浅色区分）
     const schedCard = body.createDiv("sx-detail-sec sx-prop-group sx-prop-date");
     const dateHead = schedCard.createDiv("sx-detail-date-head");
-    dateHead.createSpan("sx-detail-label").setText("日期与重复");
+    dateHead.createSpan("sx-detail-label").setText(tr("view.dateRepeat"));
     if (t.startDate && t.due && t.startDate < t.due) {
-      dateHead.createSpan("sx-add-span-badge").setText(`持续 ${diffDays(t.startDate, t.due) + 1} 天`);
+      dateHead.createSpan("sx-add-span-badge").setText(tr("common.durationDays", { days: diffDays(t.startDate, t.due) + 1 }));
     }
     const spanRow = schedCard.createDiv("sx-detail-row sx-detail-pair");
     const startWrap = spanRow.createDiv("sx-add-field-col");
-    startWrap.createSpan("sx-add-field-cap").setText("开始日期（多天可选）");
-    const startInp = startWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.startDate || "", title: "开始日期（多天任务可选）" });
+    startWrap.createSpan("sx-add-field-cap").setText(tr("common.startDateOptionalMultiDay"));
+    const startInp = startWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.startDate || "", title: tr("view.startDateOptionalForMultiDay") });
     startInp.addEventListener("change", () => {
       const nextStart = startInp.value || null;
       const patch: Partial<TaskNode> = { startDate: nextStart };
@@ -3196,22 +3252,22 @@ export class ShixuView extends ItemView {
       void this.store.update(t.id, patch);
     });
     const dueWrap = spanRow.createDiv("sx-add-field-col");
-    dueWrap.createSpan("sx-add-field-cap").setText("截止日期");
-    const due = dueWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.due || "", title: "截止日期" });
+    dueWrap.createSpan("sx-add-field-cap").setText(tr("common.dueDate"));
+    const due = dueWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.due || "", title: tr("common.dueDate") });
     due.addEventListener("change", () => void this.store.update(t.id, { due: due.value || null }));
 
     const metaRow = schedCard.createDiv("sx-detail-row sx-detail-pair");
     const timeWrap = metaRow.createDiv("sx-add-field-col");
-    timeWrap.createSpan("sx-add-field-cap").setText("时间");
-    const time = timeWrap.createEl("input", { cls: "sx-field-date", type: "time", value: t.time || "", title: "具体时间（可选）" });
+    timeWrap.createSpan("sx-add-field-cap").setText(tr("view.time"));
+    const time = timeWrap.createEl("input", { cls: "sx-field-date", type: "time", value: t.time || "", title: tr("view.timeOptional") });
     time.addEventListener("change", () => void this.store.update(t.id, { time: time.value || null }));
 
     const repWrap = metaRow.createDiv("sx-add-field-col");
-    repWrap.createSpan("sx-add-field-cap").setText("重复");
+    repWrap.createSpan("sx-add-field-cap").setText(tr("view.repeat"));
     const rep = repWrap.createEl("select", { cls: "sx-field-repeat" });
     const options = ["", "every day", "every weekday", "every week", "every month", "every year"];
     for (const o of options) {
-      const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" });
+      const opt = rep.createEl("option", { text: o ? humanRepeat(o) : tr("common.noRepeat") });
       opt.value = o;
     }
     if (t.repeat && !options.includes(t.repeat)) {
@@ -3229,24 +3285,24 @@ export class ShixuView extends ItemView {
           if (dateStr === null) void this.store.update(t.id, { due: null, startDate: null });
           else void this.store.postpone(t.id, dateStr);
         });
-      q("今天", today());
-      q("明天", fmtDate(addDays(base, 1)));
-      q("周末", fmtDate(addDays(base, (6 - base.getDay() + 7) % 7 || 6)));
-      q("下周", fmtDate(addDays(base, 7)));
-      q("下月", fmtDate(new Date(base.getFullYear(), base.getMonth() + 1, Math.min(base.getDate(), new Date(base.getFullYear(), base.getMonth() + 2, 0).getDate()))));
-      if (t.due || t.startDate) q("清除", null);
+      q(tr("common.today"), today());
+      q(tr("common.tomorrow"), fmtDate(addDays(base, 1)));
+      q(tr("view.weekend"), fmtDate(addDays(base, (6 - base.getDay() + 7) % 7 || 6)));
+      q(tr("view.nextWeek"), fmtDate(addDays(base, 7)));
+      q(tr("view.nextMonth"), fmtDate(new Date(base.getFullYear(), base.getMonth() + 1, Math.min(base.getDate(), new Date(base.getFullYear(), base.getMonth() + 2, 0).getDate()))));
+      if (t.due || t.startDate) q(tr("common.clear"), null);
     }
 
     // 优先级：与「新建事项」弹窗统一的四象限彩色胶囊
     const priHead = body.createDiv("sx-detail-date-head");
-    priHead.createSpan("sx-detail-label").setText("优先级");
-    if (t.postponed > 0) priHead.createSpan("sx-detail-od-badge").setText(`顺延 ${t.postponed} 天`);
+    priHead.createSpan("sx-detail-label").setText(tr("common.priority"));
+    if (t.postponed > 0) priHead.createSpan("sx-detail-od-badge").setText(tr("view.postponedBadge", { count: t.postponed }));
     const priPills = body.createDiv("sx-detail-pri-pills");
     const priOpts = [
-      { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
-      { label: "重要", imp: true, urg: false, cls: "is-q2" },
-      { label: "紧急", imp: false, urg: true, cls: "is-q3" },
-      { label: "普通", imp: false, urg: false, cls: "is-q4" },
+      { label: tr("common.importantUrgent"), imp: true, urg: true, cls: "is-q1" },
+      { label: tr("common.important"), imp: true, urg: false, cls: "is-q2" },
+      { label: tr("common.urgent"), imp: false, urg: true, cls: "is-q3" },
+      { label: tr("common.normal"), imp: false, urg: false, cls: "is-q4" },
     ];
     for (const o of priOpts) {
       const active = t.important === o.imp && t.urgent === o.urg;
@@ -3259,7 +3315,7 @@ export class ShixuView extends ItemView {
     }
 
     // 标签区（柔和浅青底）
-    body.createDiv("sx-detail-label").setText("标签");
+    body.createDiv("sx-detail-label").setText(tr("common.tags"));
     const tagRow = body.createDiv("sx-detail-tags sx-field-tag-box");
     for (const tg of t.tags || []) {
       const pill = tagRow.createSpan("sx-detail-tag-pill");
@@ -3270,7 +3326,7 @@ export class ShixuView extends ItemView {
         void this.store.update(t.id, { tags: (t.tags || []).filter((x) => x !== tg) });
       });
     }
-    const tagInput = tagRow.createEl("input", { cls: "sx-tag-input", type: "text", placeholder: "+ 标签" });
+    const tagInput = tagRow.createEl("input", { cls: "sx-tag-input", type: "text", placeholder: tr("view.addTag") });
     tagInput.addEventListener("keydown", (ev) => {
       if (isImeEvent(ev)) return;
       if (ev.key === "Enter") {
@@ -3283,16 +3339,16 @@ export class ShixuView extends ItemView {
     });
 
     const btns = el.createDiv("sx-detail-btns");
-    btns.createEl("button", { cls: "sx-btn-primary", text: t.status === " " ? "完成" : "重新打开" }).addEventListener("click", () => void this.store.toggle(t.id));
-    if (t.status === " ") btns.createEl("button", { cls: "sx-btn", text: "失败" }).addEventListener("click", () => void this.store.toggle(t.id, true));
-    btns.createEl("button", { cls: "sx-btn", text: "打开文件" }).addEventListener("click", () => this.openFile(list.path));
-    btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: "删除" }).addEventListener("click", () => {
+    btns.createEl("button", { cls: "sx-btn-primary", text: t.status === " " ? tr("common.complete") : tr("common.reopen") }).addEventListener("click", () => void this.store.toggle(t.id));
+    if (t.status === " ") btns.createEl("button", { cls: "sx-btn", text: tr("view.failed") }).addEventListener("click", () => void this.store.toggle(t.id, true));
+    btns.createEl("button", { cls: "sx-btn", text: tr("common.openFile") }).addEventListener("click", () => this.openFile(list.path));
+    btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: tr("common.delete") }).addEventListener("click", () => {
       void (async () => {
       await this.store.remove(t.id);
       this.selectedId = null;
       this.render();
-      new Notice("已删除");
-    
+      new Notice(tr("common.deleted"));
+
       })();
     });
   }
@@ -3305,33 +3361,33 @@ export class ShixuView extends ItemView {
 
   private promptNewList() {
     new TextPromptModal(this.app, {
-      title: "新建清单",
+      title: tr("common.newList"),
       onSubmit: async (name) => {
         if (this.store.list(name)) {
-          new Notice(`已存在清单「${name}」`);
+          new Notice(tr("common.aListNamedAlreadyExists", { name }));
           return;
         }
         await this.store.addList(name);
-        new Notice(`已创建「${name}」`);
+        new Notice(tr("view.createdList", { name }));
       },
     }).open();
   }
 
   private promptRenameList(oldName: string) {
     new TextPromptModal(this.app, {
-      title: `重命名「${oldName}」`,
+      title: tr("view.renameTitle", { oldName }),
       initial: oldName,
       onSubmit: async (name) => {
         if (name === oldName) return;
         if (this.store.list(name)) {
-          new Notice(`已存在清单「${name}」`);
+          new Notice(tr("common.aListNamedAlreadyExists", { name }));
           return;
         }
         await this.store.renameList(oldName, name);
         if (this.activeListName === oldName) this.activeListName = name;
         if (this.quadListFilter === oldName) this.quadListFilter = name;
         if (this.lastAddList === oldName) this.lastAddList = name;
-        new Notice(`已重命名为「${name}」`);
+        new Notice(tr("view.renamedTo", { name }));
       },
     }).open();
   }
