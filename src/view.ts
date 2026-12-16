@@ -428,7 +428,8 @@ export class ShixuView extends ItemView {
 
   // ---------- 滚动位置保存与恢复 ----------
 
-  private captureScroll(): { boardLeft: number; boardTop: number; cols: Map<string, number>; detailTop: number; memoListTop: number } {
+  private captureScroll(): { boardLeft: number; boardTop: number; cols: Map<string, number>; detailTop: number; memoListTop: number; railTop: number; railLeft: number } {
+    const rail = this.contentEl.querySelector<HTMLElement>(".sx-rail");
     const board = this.contentEl.querySelector<HTMLElement>(".sx-board");
     const cols = new Map<string, number>();
     this.contentEl.querySelectorAll<HTMLElement>("[data-scroll-key]").forEach((el) => {
@@ -443,6 +444,8 @@ export class ShixuView extends ItemView {
       cols,
       detailTop: detail?.scrollTop || 0,
       memoListTop: memoList?.scrollTop || 0,
+      railTop: rail?.scrollTop || 0,
+      railLeft: rail?.scrollLeft || 0,
     };
   }
 
@@ -460,6 +463,12 @@ export class ShixuView extends ItemView {
     if (detail) detail.scrollTop = snap.detailTop;
     const memoList = this.contentEl.querySelector<HTMLElement>(".sx-memo-list");
     if (memoList) memoList.scrollTop = snap.memoListTop;
+    // 侧边栏（折叠分组、切换清单 / 标签等操作都会整体重绘，需保持其滚动位置）
+    const rail = this.contentEl.querySelector<HTMLElement>(".sx-rail");
+    if (rail) {
+      rail.scrollTop = snap.railTop;
+      rail.scrollLeft = snap.railLeft;
+    }
   }
 
   // ---------- 主渲染 ----------
