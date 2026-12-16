@@ -3406,26 +3406,38 @@ export class ShixuView extends ItemView {
       }
     });
 
-    // 键盘保存：单行输入框中按 Enter 提交该字段；任意位置 Ctrl/Cmd+Enter 保存，Ctrl/Cmd+Shift+Enter 保存并完成
+    // 键盘保存并关闭：单行输入框（及标题）中按 Enter 提交该字段并关闭抽屉；
+    // 任意位置 Ctrl/Cmd+Enter 保存并关闭，Ctrl/Cmd+Shift+Enter 保存、完成并关闭
+    const saveAndClose = (markDone: boolean) => {
+      const active = document.activeElement;
+      // 先让当前输入框失焦，触发其 change/blur 保存
+      if (active instanceof HTMLElement && el.contains(active) && active.matches("input, textarea")) active.blur();
+      void this.flushPendingEdits().then(async () => {
+        if (markDone && t.status === " ") await this.store.toggle(t.id);
+        if (this.selectedId === t.id) {
+          this.selectedId = null;
+          this.render();
+        }
+      });
+    };
     el.addEventListener("keydown", (ev) => {
       if (ev.key !== "Enter" || isImeEvent(ev) || ev.altKey) return;
       const target = ev.target as HTMLElement;
       if (!(ev.ctrlKey || ev.metaKey)) {
-        if (ev.shiftKey || !(target instanceof HTMLInputElement)) return;
-        if (!["text", "date", "time"].includes(target.type)) return;
-        if (target.matches(".sx-sub-add, .sx-tag-input")) return;
+        if (ev.shiftKey) return;
+        const isTitle = target === title;
+        if (!isTitle) {
+          if (!(target instanceof HTMLInputElement)) return;
+          if (!["text", "date", "time"].includes(target.type)) return;
+          if (target.matches(".sx-sub-add, .sx-tag-input")) return;
+        }
         ev.preventDefault();
-        target.blur();
+        saveAndClose(false);
         return;
       }
       ev.preventDefault();
       ev.stopPropagation();
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && el.contains(active) && active.matches("input, textarea")) active.blur();
-      const markDone = ev.shiftKey;
-      void this.flushPendingEdits().then(() => {
-        if (markDone && t.status === " ") void this.store.toggle(t.id);
-      });
+      saveAndClose(ev.shiftKey);
     });
 
     const btns = el.createDiv("sx-detail-btns");
