@@ -1,7 +1,7 @@
 // 主视图 v3.0：极简专注架构 · 侧边栏可拖拽清单 + 列表/看板双模式 + 绿色热力月历滚动流 + 单列一周 + 多日层叠一天 + 小时时间轴日程 + 悬浮详情抽屉
 import { ItemView, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
-import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, initPillGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
+import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, createPillLabel, initPillGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 
@@ -3262,7 +3262,7 @@ export class ShixuView extends ItemView {
       const active = t.important === o.imp && t.urgent === o.urg;
       const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` });
       b.createSpan("sx-pri-dot");
-      b.createSpan().setText(o.label);
+      createPillLabel(b, o.label);
       b.addEventListener("click", () => {
         if (active) return;
         // 抽屉会随数据更新整体重绘：若焦点在胶囊组内，重绘后恢复到新选中项

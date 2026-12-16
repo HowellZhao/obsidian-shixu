@@ -5600,3 +5600,18 @@
   border-radius: 6px;
   padding-inline: 6px;
 }
+
+/* 胶囊文字按加粗宽度预留空间：选中（加粗）与未选中宽度一致，切换时布局不抖动 */
+.sx-add-pill .sx-pill-label {
+  display: inline-grid;
+}
+.sx-add-pill .sx-pill-label::after {
+  content: attr(data-text);
+  content: attr(data-text) / "";
+  font-weight: 500; /* 与 .is-on 选中态字重一致 */
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+}

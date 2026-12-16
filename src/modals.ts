@@ -95,6 +95,14 @@ export function initPillGroup(group: HTMLElement, label: string) {
   });
 }
 
+/** 胶囊文字：附带不可见的加粗副本（见 .sx-pill-label::after），按加粗宽度预留空间，切换选中时不抖动 */
+export function createPillLabel(pill: HTMLElement, text: string) {
+  const label = pill.createSpan("sx-pill-label");
+  label.setText(text);
+  label.setAttr("data-text", text);
+  return label;
+}
+
 /** 同步胶囊组选中状态（样式 + ARIA + tabindex）；无选中项时首个胶囊可聚焦 */
 export function syncPillGroup(pills: HTMLButtonElement[], isOn: (i: number) => boolean) {
   const states = pills.map((_, i) => isOn(i));
@@ -387,7 +395,8 @@ export class AddTaskModal extends Modal {
     };
 
     for (const p of datePresets) {
-      const b = quickDates.createEl("button", { cls: "sx-add-pill", text: p.label });
+      const b = quickDates.createEl("button", { cls: "sx-add-pill" });
+      createPillLabel(b, p.label);
       b.addEventListener("click", () => {
         curDate = p.val;
         dueInput.value = curDate;
@@ -437,7 +446,7 @@ export class AddTaskModal extends Modal {
     for (const o of priOpts) {
       const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` });
       b.createSpan("sx-pri-dot");
-      b.createSpan().setText(o.label);
+      createPillLabel(b, o.label);
       b.addEventListener("click", () => {
         important = o.imp;
         urgent = o.urg;
