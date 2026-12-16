@@ -456,6 +456,8 @@
     "selectOrCreateAMemo": "选择或新建一条备忘录",
     "selectedCount": "已选择 {{n}} 项",
     "showCompleted": "显示已完成",
+    "showListsAsTree": "以树状视图显示",
+    "showListsFlat": "以平铺列表显示",
     "spanDayOf": "{{rangeTxt}} · 第{{dayIdx}}/{{totalDays}}天",
     "spanTotalDays": "{{rangeTxt}} · 共{{totalDays}}天",
     "startDateOptionalForMultiDay": "开始日期（多天任务可选）",

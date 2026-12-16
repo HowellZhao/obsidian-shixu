@@ -359,6 +359,8 @@ export interface ShixuSettings {
   listColors: Record<string, string>;
   listIcons: Record<string, string>;
   boardLayout: BoardLayout;
+  /** 侧边栏「我的清单」按子文件夹以树状显示（否则平铺） */
+  listTreeView: boolean;
   daySpan: 1 | 3 | 7;
   fieldNames: FieldNames;
   quickAddLanguages: QuickAddLang[];
@@ -385,6 +387,7 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
   listColors: {},
   listIcons: {},
   boardLayout: "list",
+  listTreeView: false,
   daySpan: 3,
 };
 
