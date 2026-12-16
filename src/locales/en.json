@@ -143,7 +143,7 @@
         "title": "1. New tasks and quick syntax",
         "items": [
           "Click the \"+\" button in any view header or card (or press N) to open the \"New task\" dialog and set date, time, priority, list, repeat, tags and note in one place",
-          "The title field also understands #tags, dates (tomorrow, next friday, 12/9, 2026-12-09), times (15:30, 3pm), repeats (daily, every 2 weeks) and priority (important, urgent), e.g. \"tomorrow 3pm Submit proposal #project important\". Choose the recognized languages under \"Quick add parsing\" below."
+          "The title field also understands #tags, dates (tomorrow, next friday, 12/9, 2026-12-09), times (15:30, 3pm), repeats (daily, every 2 weeks) and priority (important, urgent), e.g. \"tomorrow 3pm Submit proposal #project important\". Choose the recognized languages under \"Quick add parsing\"."
         ]
       },
       {
