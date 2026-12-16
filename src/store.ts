@@ -1,6 +1,7 @@
 // 数据层：Markdown ↔ 任务树，稳定运行时 UID、YAML Frontmatter 无损保留、#标签、清单图标与主题色、手动拖拽排序、批量操作与撤销栈
 import { App, Events, TFile, normalizePath } from "obsidian";
-import { diffDays, nextOccurrence, overdueDays, parseSmartInput, today } from "./dates";
+import { QUICK_ADD_LANGS, QuickAddLang, diffDays, nextOccurrence, overdueDays, parseSmartInput, today } from "./dates";
+import { tr } from "./i18n";
 
 export type TaskStatus = " " | "x" | "-";
 export type SortMode = "smart" | "time" | "manual";
@@ -49,8 +50,69 @@ interface UndoEntry {
   snapshots: { path: string; name: string; content: string }[];
 }
 
-const FIELD_RE = /\[(重要|紧急)::\s*(是|true|yes|1)\]/g;
-const POSTPONE_RE = /\[顺延::\s*(\d+)\]/;
+/** Markdown 行内字段的名称与“是”的写法，如 `[重要::是]` / `[important::yes]` */
+export interface FieldNames {
+  important: string;
+  urgent: string;
+  postponed: string;
+  yes: string;
+}
+
+/** 旧版本固定使用的中文字段名 */
+export const LEGACY_FIELD_NAMES: FieldNames = { important: "重要", urgent: "紧急", postponed: "顺延", yes: "是" };
+/** 内置的中英文字段名：无论当前设置为何，解析时始终识别，避免改名或切换语言后丢失已有标记 */
+const BUILTIN_FIELD_NAMES: FieldNames[] = [LEGACY_FIELD_NAMES, { important: "important", urgent: "urgent", postponed: "postponed", yes: "yes" }];
+const BUILTIN_YES = ["是", "true", "yes", "1"];
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
+
+let fieldNames: FieldNames = { ...LEGACY_FIELD_NAMES };
+let fieldRe = { important: /$^/g, urgent: /$^/g, postponed: /$^/ };
+
+function buildFieldRegexes() {
+  const yes = uniq([fieldNames.yes, ...BUILTIN_YES]).map(escapeRe).join("|");
+  const names = (key: keyof FieldNames) => uniq([fieldNames[key], ...BUILTIN_FIELD_NAMES.map((f) => f[key])]).map(escapeRe).join("|");
+  fieldRe = {
+    important: new RegExp(`\\[(?:${names("important")})::\\s*(?:${yes})\\s*\\]`, "gi"),
+    urgent: new RegExp(`\\[(?:${names("urgent")})::\\s*(?:${yes})\\s*\\]`, "gi"),
+    postponed: new RegExp(`\\[(?:${names("postponed")})::\\s*(\\d+)\\s*\\]`, "i"),
+  };
+}
+buildFieldRegexes();
+
+/** 表情简写：⏫ 表示重要，🔺 表示紧急（可带变体选择符 U+FE0F） */
+export const EMOJI_IMPORTANT = "⏫";
+export const EMOJI_URGENT = "🔺";
+const EMOJI_RE = { important: /\s*\u23EB\uFE0F?/gu, urgent: /\s*\u{1F53A}\uFE0F?/gu };
+let emojiShorthands = false;
+
+/**
+ * 启用后，“重要”“紧急”写为 ⏫ / 🔺，否则写为字段。两种写法读取时始终都能识别，
+ * 因此切换设置后无需重写现有文件。“顺延天数”始终写为字段。
+ */
+export function setEmojiShorthands(on: boolean) {
+  emojiShorthands = on;
+}
+
+export function getEmojiShorthands(): boolean {
+  return emojiShorthands;
+}
+
+/** 设置写入文件时使用的字段名（解析时同时识别内置的中英文字段名） */
+export function setFieldNames(names: FieldNames) {
+  fieldNames = { ...names };
+  buildFieldRegexes();
+}
+
+export function getFieldNames(): FieldNames {
+  return { ...fieldNames };
+}
+
+/** 字段名不能为空，且不能包含会破坏 `[名称::值]` 语法的字符 */
+export function isValidFieldName(name: string): boolean {
+  return !!name.trim() && !/[[\]\n\r]|::/.test(name);
+}
 
 let _uidSeq = 1;
 export function nextUid(): string {
@@ -92,17 +154,17 @@ export function parseTaskLine(line: string): TaskNode | null {
   node.status = st === "x" || st === "X" ? "x" : st === "-" ? "-" : " ";
   let rest = m[3];
 
-  FIELD_RE.lastIndex = 0;
-  let fm: RegExpExecArray | null;
-  const fields: Record<string, boolean> = {};
-  while ((fm = FIELD_RE.exec(rest))) {
-    fields[fm[1]] = true;
-  }
-  rest = rest.replace(FIELD_RE, "");
-  node.important = !!fields["重要"];
-  node.urgent = !!fields["紧急"];
+  const stripped = (re: RegExp) => {
+    const before = rest;
+    rest = rest.replace(re, "");
+    return rest !== before;
+  };
+  node.important = stripped(fieldRe.important);
+  node.urgent = stripped(fieldRe.urgent);
+  if (stripped(EMOJI_RE.important)) node.important = true;
+  if (stripped(EMOJI_RE.urgent)) node.urgent = true;
 
-  const pm = POSTPONE_RE.exec(rest);
+  const pm = fieldRe.postponed.exec(rest);
   if (pm) {
     node.postponed = Number(pm[1]) || 0;
     rest = rest.replace(pm[0], "");
@@ -176,9 +238,9 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.due) s += ` 📅 ${t.due}`;
   if (t.time) s += ` ⏰ ${t.time}`;
   if (t.repeat) s += ` 🔁 ${t.repeat}`;
-  if (t.important) s += " [重要::是]";
-  if (t.urgent) s += " [紧急::是]";
-  if (t.postponed > 0) s += ` [顺延::${t.postponed}]`;
+  if (t.important) s += emojiShorthands ? ` ${EMOJI_IMPORTANT}` : ` [${fieldNames.important}::${fieldNames.yes}]`;
+  if (t.urgent) s += emojiShorthands ? ` ${EMOJI_URGENT}` : ` [${fieldNames.urgent}::${fieldNames.yes}]`;
+  if (t.postponed > 0) s += ` [${fieldNames.postponed}::${t.postponed}]`;
   if (t.completedAt) s += ` ${t.status === "-" ? "❌" : "✅"} ${t.completedAt}`;
   const lines = [s];
   for (const n of t.note) lines.push(`${pad}  > ${n}`);
@@ -289,12 +351,24 @@ export interface ShixuSettings {
   listIcons: Record<string, string>;
   boardLayout: BoardLayout;
   daySpan: 1 | 3 | 7;
+  fieldNames: FieldNames;
+  emojiShorthands: boolean;
+  quickAddLanguages: QuickAddLang[];
 }
 
 export const DEFAULT_LIST_ORDER = ["项目", "事业", "passion项目", "精进", "desert", "free", "投资计划", "家庭生活"];
+/** 默认文件夹、字段名与快捷输入解析语言按当前界面语言本地化；首次启动时写入设置并保存，之后切换语言不会改变它们 */
 export const DEFAULT_SETTINGS: ShixuSettings = {
-  folder: "时序/事项",
-  memoFolder: "时序/备忘录",
+  folder: tr("defaults.taskFolder"),
+  memoFolder: tr("defaults.memoFolder"),
+  fieldNames: {
+    important: tr("defaults.fields.important"),
+    urgent: tr("defaults.fields.urgent"),
+    postponed: tr("defaults.fields.postponed"),
+    yes: tr("defaults.fields.yes"),
+  },
+  emojiShorthands: false,
+  quickAddLanguages: [...QUICK_ADD_LANGS],
   defaultSection: "day",
   hideDone: false,
   hideDoneByView: { tasks: true, plan: true, month: false },
@@ -351,25 +425,71 @@ export const PALETTE = ["blue", "green", "purple", "orange", "teal", "rose", "in
 
 /** 16 个精选清单图标（仿时光序分类图标） */
 export const LIST_ICONS: { id: string; label: string }[] = [
-  { id: "folder", label: "文件夹" },
-  { id: "briefcase", label: "工作" },
-  { id: "rocket", label: "项目" },
-  { id: "target", label: "目标" },
-  { id: "book-open", label: "学习" },
-  { id: "home", label: "家庭" },
-  { id: "trending-up", label: "投资" },
-  { id: "flame", label: "热爱" },
-  { id: "heart", label: "健康" },
-  { id: "star", label: "收藏" },
-  { id: "compass", label: "探索" },
-  { id: "zap", label: "灵感" },
-  { id: "coffee", label: "生活" },
-  { id: "globe", label: "出行" },
-  { id: "award", label: "成就" },
-  { id: "layers", label: "通用" },
+  { id: "folder", label: tr("icon.folder") },
+  { id: "briefcase", label: tr("icon.briefcase") },
+  { id: "rocket", label: tr("icon.rocket") },
+  { id: "target", label: tr("icon.target") },
+  { id: "book-open", label: tr("icon.bookOpen") },
+  { id: "home", label: tr("icon.home") },
+  { id: "trending-up", label: tr("icon.trendingUp") },
+  { id: "flame", label: tr("icon.flame") },
+  { id: "heart", label: tr("icon.heart") },
+  { id: "star", label: tr("icon.star") },
+  { id: "compass", label: tr("icon.compass") },
+  { id: "zap", label: tr("icon.zap") },
+  { id: "coffee", label: tr("icon.coffee") },
+  { id: "globe", label: tr("icon.globe") },
+  { id: "award", label: tr("icon.award") },
+  { id: "layers", label: tr("icon.layers") },
 ];
 
 const FAKE_REPEAT_NAMES = new Set(["每天", "工作日", "每个工作日", "每周", "每月", "每年", "自定义"]);
+
+/** 旧版本固定使用的中文默认文件夹：从未保存过设置、但库中已有这些文件夹的老用户继续沿用 */
+export const LEGACY_DEFAULT_FOLDERS = { folder: "时序/事项", memoFolder: "时序/备忘录" } as const;
+
+type InitialSettings = Pick<ShixuSettings, "folder" | "memoFolder" | "fieldNames" | "quickAddLanguages">;
+
+/**
+ * 为尚未保存的设置确定初始值（首次启动时调用，结果随即保存）：
+ * - 文件夹：库中已有旧版中文默认文件夹则沿用，否则使用当前语言的默认文件夹
+ * - 字段名：已有旧版数据（data.json 或旧文件夹）则沿用中文，否则使用当前语言
+ * - 快捷输入解析语言：默认同时启用中文与英文
+ * 返回需要补全的字段（已完整保存的字段不返回）。
+ */
+export async function resolveInitialSettings(
+  saved: Partial<ShixuSettings>,
+  exists: (path: string) => Promise<boolean>
+): Promise<Partial<InitialSettings>> {
+  const out: Partial<InitialSettings> = {};
+  let legacyFolderFound = false;
+  for (const key of ["folder", "memoFolder"] as const) {
+    const legacy = await exists(LEGACY_DEFAULT_FOLDERS[key]);
+    legacyFolderFound = legacyFolderFound || legacy;
+    if (saved[key]) continue;
+    out[key] = legacy ? LEGACY_DEFAULT_FOLDERS[key] : DEFAULT_SETTINGS[key];
+  }
+  const existingInstall = Object.keys(saved).length > 0 || legacyFolderFound;
+  const savedNames: Partial<FieldNames> = saved.fieldNames || {};
+  const complete = (["important", "urgent", "postponed", "yes"] as const).every((k) => savedNames[k] && isValidFieldName(savedNames[k]));
+  if (!complete) {
+    const base = existingInstall ? LEGACY_FIELD_NAMES : DEFAULT_SETTINGS.fieldNames;
+    const merged = { ...base };
+    for (const k of Object.keys(base) as (keyof FieldNames)[]) {
+      const v = savedNames[k];
+      if (v && isValidFieldName(v)) merged[k] = v;
+    }
+    out.fieldNames = merged;
+  }
+  // 快捷输入解析语言：已保存（含全部关闭的空列表）则保留，只过滤掉不支持的值
+  if (Array.isArray(saved.quickAddLanguages)) {
+    const valid = QUICK_ADD_LANGS.filter((l) => saved.quickAddLanguages!.includes(l));
+    if (valid.length !== saved.quickAddLanguages.length) out.quickAddLanguages = valid;
+  } else {
+    out.quickAddLanguages = [...DEFAULT_SETTINGS.quickAddLanguages];
+  }
+  return out;
+}
 
 export class TaskStore extends Events {
   lists: ListInfo[] = [];
@@ -461,14 +581,14 @@ export class TaskStore extends Events {
   iconOf(name: string): string {
     const s = this.getSettings();
     if (s.listIcons && s.listIcons[name]) return s.listIcons[name];
-    // 根据常见中文清单名给出自然默认图标
-    if (/项目|工程|调试/.test(name)) return "rocket";
-    if (/事业|工作|办公/.test(name)) return "briefcase";
-    if (/学习|精进|阅读|书/.test(name)) return "book-open";
-    if (/家庭|生活|家/.test(name)) return "home";
-    if (/投资|理财|财务|股/.test(name)) return "trending-up";
-    if (/passion|热爱|兴趣/i.test(name)) return "flame";
-    if (/健康|运动|健身/.test(name)) return "heart";
+    // 根据常见中英文清单名给出自然默认图标
+    if (/项目|工程|调试|project/i.test(name)) return "rocket";
+    if (/事业|工作|办公|work|job|career|office/i.test(name)) return "briefcase";
+    if (/学习|精进|阅读|书|study|learn|read|book/i.test(name)) return "book-open";
+    if (/家庭|生活|家|home|family|life/i.test(name)) return "home";
+    if (/投资|理财|财务|股|invest|financ|money|stock/i.test(name)) return "trending-up";
+    if (/passion|热爱|兴趣|hobby|hobbies/i.test(name)) return "flame";
+    if (/健康|运动|健身|health|fitness|sport|workout/i.test(name)) return "heart";
     return "folder";
   }
 
@@ -549,9 +669,10 @@ export class TaskStore extends Events {
     }
     const files = this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === path);
     if (files.length === 0) {
-      const initPath = normalizePath(`${path}/收件箱.md`);
+      const inboxName = tr("common.inbox");
+      const initPath = normalizePath(`${path}/${inboxName}.md`);
       this.markSelfWrite(initPath);
-      await this.app.vault.create(initPath, "# 收件箱\n\n");
+      await this.app.vault.create(initPath, `# ${inboxName}\n\n`);
     }
   }
 
@@ -642,7 +763,7 @@ export class TaskStore extends Events {
       if (has) affected.push(l);
     }
     if (!affected.length) return 0;
-    this.pushUndo("全部过期事项顺延到今天", affected);
+    this.pushUndo(tr("undo.postponeOverdue"), affected);
     let count = 0;
     for (const l of affected) {
       walkTasks(l.tasks, (t) => {
@@ -669,6 +790,17 @@ export class TaskStore extends Events {
       if (t) return { list: l, task: t };
     }
     return null;
+  }
+
+  /**
+   * 修改字段名或表情简写设置：不重写现有文件，只按新设置重新读取清单。
+   * 文件在插件下次保存该清单时才使用新写法。
+   */
+  async applyFieldFormat(next: { names?: FieldNames; emoji?: boolean }) {
+    if (next.names) setFieldNames(next.names);
+    if (next.emoji !== undefined) setEmojiShorthands(next.emoji);
+    await this.load(false);
+    this.trigger("update");
   }
 
   private async persist(list: ListInfo, emit = true) {
@@ -771,7 +903,7 @@ export class TaskStore extends Events {
       tags: mergedTags,
       note: defaults?.note ? [...defaults.note] : [],
     };
-    this.pushUndo(`添加「${node.title}」`, [list]);
+    this.pushUndo(tr("undo.add", { title: node.title }), [list]);
     if (parentId) {
       const parent = findTask(list.tasks, parentId);
       if (parent) parent.children.push(node);
@@ -787,7 +919,7 @@ export class TaskStore extends Events {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
-    this.pushUndo(`修改「${t.title}」`, [hit.list]);
+    this.pushUndo(tr("undo.edit", { title: t.title }), [hit.list]);
     if (patch.due !== undefined && patch.due !== t.due) {
       const now = today();
       if (!patch.due) {
@@ -809,7 +941,12 @@ export class TaskStore extends Events {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
-    const actionName = t.status !== " " ? `重新打开「${t.title}」` : fail ? `标记失败「${t.title}」` : `完成「${t.title}」`;
+    const actionName =
+      t.status !== " "
+        ? tr("undo.reopen", { title: t.title })
+        : fail
+          ? tr("undo.markFailed", { title: t.title })
+          : tr("undo.complete", { title: t.title });
     this.pushUndo(actionName, [hit.list]);
     if (t.status !== " ") {
       t.status = " ";
@@ -827,7 +964,7 @@ export class TaskStore extends Events {
   async remove(id: string) {
     const hit = this.find(id);
     if (!hit) return;
-    this.pushUndo(`删除「${hit.task.title}」`, [hit.list]);
+    this.pushUndo(tr("undo.delete", { title: hit.task.title }), [hit.list]);
     removeTask(hit.list.tasks, id);
     await this.persist(hit.list);
   }
@@ -836,7 +973,7 @@ export class TaskStore extends Events {
     const hit = this.find(id);
     if (!hit) return;
     const t = hit.task;
-    this.pushUndo(`改期「${t.title}」`, [hit.list]);
+    this.pushUndo(tr("undo.reschedule", { title: t.title }), [hit.list]);
     const now = today();
     if (t.due && dateStr > t.due) {
       t.postponed = (t.postponed || 0) + Math.max(0, diffDays(t.due, dateStr));
@@ -855,7 +992,12 @@ export class TaskStore extends Events {
     if (!hit || !target) return null;
     if (target === hit.list && !beforeTaskId) return id;
 
-    this.pushUndo(target === hit.list ? `调整「${hit.task.title}」顺序` : `移动「${hit.task.title}」到「${targetName}」`, [hit.list, target]);
+    this.pushUndo(
+      target === hit.list
+        ? tr("undo.reorder", { title: hit.task.title })
+        : tr("undo.move", { title: hit.task.title, targetName }),
+      [hit.list, target]
+    );
     const detached = detachTask(hit.list.tasks, id);
     if (!detached) return null;
 
@@ -913,7 +1055,7 @@ export class TaskStore extends Events {
     const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x && x.task.status === " ");
     if (!hits.length) return 0;
     const affected = [...new Set(hits.map((h) => h.list))];
-    this.pushUndo(`批量完成 ${hits.length} 条事项`, affected);
+    this.pushUndo(tr("undo.completeTasks", { count: hits.length }), affected);
     const now = today();
     for (const h of hits) {
       h.task.status = "x";
@@ -929,7 +1071,7 @@ export class TaskStore extends Events {
     const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x);
     if (!hits.length) return 0;
     const affected = [...new Set(hits.map((h) => h.list))];
-    this.pushUndo(`批量改期 ${hits.length} 条事项`, affected);
+    this.pushUndo(tr("undo.rescheduleTasks", { count: hits.length }), affected);
     const now = today();
     for (const h of hits) {
       const t = h.task;
@@ -948,7 +1090,7 @@ export class TaskStore extends Events {
     const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x && x.list !== target);
     if (!hits.length) return 0;
     const affected = [...new Set([...hits.map((h) => h.list), target])];
-    this.pushUndo(`批量移动 ${hits.length} 条到「${targetName}」`, affected);
+    this.pushUndo(tr("undo.moveTasks", { count: hits.length, targetName }), affected);
     for (const h of hits) {
       const d = detachTask(h.list.tasks, h.task.id);
       if (d) target.tasks.push(d);
@@ -962,7 +1104,7 @@ export class TaskStore extends Events {
     const hits = ids.map((id) => this.find(id)).filter((x): x is { list: ListInfo; task: TaskNode } => !!x);
     if (!hits.length) return 0;
     const affected = [...new Set(hits.map((h) => h.list))];
-    this.pushUndo(`批量删除 ${hits.length} 条事项`, affected);
+    this.pushUndo(tr("undo.deleteTasks", { count: hits.length }), affected);
     for (const h of hits) removeTask(h.list.tasks, h.task.id);
     for (const l of affected) await this.persist(l, false);
     this.trigger("update");

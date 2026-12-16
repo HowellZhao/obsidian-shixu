@@ -18,7 +18,7 @@
 
 Most task plugins force a trade-off: either raw text lists that lack visual planning tools, or heavy databases that lock your tasks away from plain Markdown. **Shixu** gives you the speed and polish of a dedicated task app—while keeping every single task, subtask, note, and memo as clean, human-readable Markdown right in your vault.
 
-* **100% Pure Local Markdown, Zero Lock-in** — Every list is a standard `.md` file in your chosen folder (default `时序/事项`). YAML frontmatter and preamble content are always preserved. No hidden database, no cloud sync required, and **no auto-archiving**—full-history search always hits every completed task.
+* **100% Pure Local Markdown, Zero Lock-in** — Every list is a standard `.md` file in your chosen folder (default `Shixu/Tasks`, or `时序/事项` with a Chinese interface). YAML frontmatter and preamble content are always preserved. No hidden database, no cloud sync required, and **no auto-archiving**—full-history search always hits every completed task.
 
 * **From Daily Focus to Monthly Reflection** — Seamlessly switch across **10 views**: My Day, All & Custom Lists (List + Kanban), Eisenhower Matrix, Hourly Schedule, My Week, My Month Heatmap, Unscheduled, Recurring, Memos, and Analytics.
 
@@ -28,18 +28,18 @@ Most task plugins force a trade-off: either raw text lists that lack visual plan
 
 ## 🧭 10 Purpose-Built Views
 
-| View | What It Does | Highlights | 
-| ----- | ----- | ----- | 
-| **My Day** (`我的一天`) | Your daily command center | `Today / 3 Days / 7 Days` stacked cards, completion progress bar, auto-postpone overdue tasks, one-click **Copy Daily Report** | 
-| **All & Custom Lists** (`全部 / 我的清单`) | Organize by project or area | Draggable list order, 16 icons × 12 colors, **List / Kanban** dual layout, quick filters (`Today / Overdue / Important / Urgent / Repeat / #Tag`) | 
-| **Eisenhower Matrix** (`四象限`) | Prioritize by impact & urgency | Unified 4-quadrant semantic palette (Q1 Rose, Q2 Amber, Q3 Sky, Q4 Slate), filter by List / `#Tag` / Date, single-quadrant zoom | 
-| **Hourly Schedule** (`日程`) | Time-block your day | `07:00–23:00` timeline with live current-time line, All-Day strip, desktop drag-to-schedule | 
-| **My Week** (`我的一周`) | See the week at a glance | Clean single-column 7-day vertical stream with multi-day task continuation | 
-| **My Month** (`我的一月`) | Track consistency over time | 5-level GitHub-style **green completion heatmap** + independent continuous day stream + `Only Completed` filter + one-click **Copy Monthly Report** | 
-| **Unscheduled** (`待排期`) | Triage your backlog | Surface tasks without dates and schedule them in one click | 
-| **Recurring** (`重复`) | Manage habits & routines | Smart deduplication and automatic next-occurrence spawning on completion | 
-| **Memos** (`备忘录`) | Capture quick reference notes | Folder-categorized Markdown memos (default `时序/备忘录`) with instant Edit / Preview toggle (`Ctrl/Cmd + E`) | 
-| **Analytics** (`统计复盘`) | Review execution trends | 2×2 KPI summary cards, completion trend bar chart, and per-list distribution | 
+| View | What It Does | Highlights |
+| ----- | ----- | ----- |
+| **My Day** (`我的一天`) | Your daily command center | `Today / 3 Days / 7 Days` stacked cards, completion progress bar, auto-postpone overdue tasks, one-click **Copy Daily Report** |
+| **All & Custom Lists** (`全部 / 我的清单`) | Organize by project or area | Draggable list order, 16 icons × 12 colors, **List / Kanban** dual layout, quick filters (`Today / Overdue / Important / Urgent / Repeat / #Tag`) |
+| **Eisenhower Matrix** (`四象限`) | Prioritize by impact & urgency | Unified 4-quadrant semantic palette (Q1 Rose, Q2 Amber, Q3 Sky, Q4 Slate), filter by List / `#Tag` / Date, single-quadrant zoom |
+| **Hourly Schedule** (`日程`) | Time-block your day | `07:00–23:00` timeline with live current-time line, All-Day strip, desktop drag-to-schedule |
+| **My Week** (`我的一周`) | See the week at a glance | Clean single-column 7-day vertical stream with multi-day task continuation |
+| **My Month** (`我的一月`) | Track consistency over time | 5-level GitHub-style **green completion heatmap** + independent continuous day stream + `Only Completed` filter + one-click **Copy Monthly Report** |
+| **Unscheduled** (`待排期`) | Triage your backlog | Surface tasks without dates and schedule them in one click |
+| **Recurring** (`重复`) | Manage habits & routines | Smart deduplication and automatic next-occurrence spawning on completion |
+| **Memos** (`备忘录`) | Capture quick reference notes | Folder-categorized Markdown memos (default `Shixu/Memos`, or `时序/备忘录` with a Chinese interface) with instant Edit / Preview toggle (`Ctrl/Cmd + E`) |
+| **Analytics** (`统计复盘`) | Review execution trends | 2×2 KPI summary cards, completion trend bar chart, and per-list distribution |
 
 ## 🔥 Standout Capabilities
 
@@ -85,36 +85,42 @@ color: "#2563eb"
 
 ```
 
-| Token | Meaning | 
-| ----- | ----- | 
-| `- [ ]` / `- [x]` / `- [-]` | Open / Completed (`✅ YYYY-MM-DD`) / Failed or Cancelled | 
-| `⏫` / `🔺` | Important / Urgent (maps directly to Eisenhower Quadrants) | 
-| `🛫 YYYY-MM-DD` | Start Date (pair with `📅` for multi-day tasks) | 
-| `📅 YYYY-MM-DD` | Due Date | 
-| `⏰ HH:MM` | Scheduled Time (places task on the Hourly Schedule) | 
-| `🔁 ...` | Recurrence rule (e.g. `every day`, `every week`, `every month`, `every weekday`) | 
-| `#tag` | Tag (indexed in the sidebar Tag Overview and filterable across views) | 
-| 4-space indent | Subtasks (`- [ ] ...`) or multi-line task notes | 
+| Token | Meaning |
+| ----- | ----- |
+| `- [ ]` / `- [x]` / `- [-]` | Open / Completed (`✅ YYYY-MM-DD`) / Failed or Cancelled |
+| `⏫` / `🔺` | Important / Urgent (maps directly to Eisenhower Quadrants) |
+| `[important::yes]` / `[urgent::yes]` | Important / Urgent (maps directly to Eisenhower Quadrants) |
+| `[postponed::N]` | Number of days the task was auto-postponed |
+| `🛫 YYYY-MM-DD` | Start Date (pair with `📅` for multi-day tasks) |
+| `📅 YYYY-MM-DD` | Due Date |
+| `⏰ HH:MM` | Scheduled Time (places task on the Hourly Schedule) |
+| `🔁 ...` | Recurrence rule (e.g. `every day`, `every week`, `every month`, `every weekday`) |
+| `#tag` | Tag (indexed in the sidebar Tag Overview and filterable across views) |
+| 4-space indent | Subtasks (`- [ ] ...`) or multi-line task notes |
+
+The field names are configurable under **Settings → Markdown fields**. They default to the language Obsidian uses on the plugin's first start (`[important::yes]` in English, `[重要::是]` in Chinese); installations from before this setting existed keep the Chinese names. The configured names and the built-in English and Chinese names are recognized when reading. Changing a name does not rewrite existing files: a list is written with the new name only when the plugin next saves it, so lines that still use a previous custom name are no longer recognized as flagged.
+
+Important and urgent are written as the `⏫` / `🔺` emojis shown above when **Settings → Markdown fields → Use emoji shorthands** is on, and as the `[important::yes]` / `[urgent::yes]` fields when it is off (the default). Both forms are always recognized when reading, so switching the option does not rewrite existing files: a list switches to the new form the next time the plugin saves it. Postponed days are always written as a field.
 
 ## 💻 Desktop & Mobile Experience
 
-|  | Desktop | Mobile | 
-| ----- | ----- | ----- | 
-| **Layout** | Full sidebar + main workspace + right detail drawer | Compact 48px single-row header + slide-out `☰` drawer | 
-| **Interactions** | Keyboard shortcuts, drag-and-drop list/schedule ordering | 40×40px circle touch targets, 500ms long-press task menu, swipe-to-close drawers | 
-| **Detail View** | Resizable/pinned side drawer with instant autosave | Full-screen sheet with pinned 4-button footer & safe-area clearance above mobile toolbar | 
-| **Month View** | Split calendar heatmap + scrolling day stream | Fixed top heatmap + independently scrollable bottom day stream | 
+|  | Desktop | Mobile |
+| ----- | ----- | ----- |
+| **Layout** | Full sidebar + main workspace + right detail drawer | Compact 48px single-row header + slide-out `☰` drawer |
+| **Interactions** | Keyboard shortcuts, drag-and-drop list/schedule ordering | 40×40px circle touch targets, 500ms long-press task menu, swipe-to-close drawers |
+| **Detail View** | Resizable/pinned side drawer with instant autosave | Full-screen sheet with pinned 4-button footer & safe-area clearance above mobile toolbar |
+| **Month View** | Split calendar heatmap + scrolling day stream | Fixed top heatmap + independently scrollable bottom day stream |
 
 ### ⌨️ Keyboard Shortcuts
 
-| Shortcut | Action | 
-| ----- | ----- | 
-| `N` | Quick-add task (inherits current list, date, or quadrant) | 
-| `/` | Focus full-history instant search | 
-| `↑` / `↓` | Navigate through visible tasks | 
-| `Ctrl/Cmd + Z` | Undo last task action | 
-| `Ctrl/Cmd + E` | Toggle Edit / Preview mode in Memos | 
-| `Esc` | Close detail drawer, exit batch/zoom mode, or clear search & tag filter | 
+| Shortcut | Action |
+| ----- | ----- |
+| `N` | Quick-add task (inherits current list, date, or quadrant) |
+| `/` | Focus full-history instant search |
+| `↑` / `↓` | Navigate through visible tasks |
+| `Ctrl/Cmd + Z` | Undo last task action |
+| `Ctrl/Cmd + E` | Toggle Edit / Preview mode in Memos |
+| `Esc` | Close detail drawer, exit batch/zoom mode, or clear search & tag filter |
 
 ## 📦 Installation
 
@@ -138,13 +144,21 @@ color: "#2563eb"
 
 * **Default View**: Choose which view opens first (default: `My Day`).
 
-* **Tasks Folder**: Vault folder storing your list `.md` files (default: `时序/事项`).
+* **Tasks Folder**: Vault folder storing your list `.md` files (default: `Shixu/Tasks`; `时序/事项` with a Chinese interface).
 
-* **Memos Folder**: Vault folder storing categorized memo notes (default: `时序/备忘录`).
+* **Memos Folder**: Vault folder storing categorized memo notes (default: `Shixu/Memos`; `时序/备忘录` with a Chinese interface).
+
+  The default folders are chosen from Obsidian's language on the plugin's first start and saved, so changing the language later does not move your data. Vaults that already contain `时序/事项` or `时序/备忘录` keep using them.
 
 * **Default Sort Mode**: `Smart (Priority first)`, `Time first`, or `Manual drag order`.
 
 * **Auto-Postpone Overdue Tasks**: Automatically carry unfinished past tasks into today's focus.
+
+### 🌐 Interface Language
+
+The interface follows Obsidian's language setting: it is shown in Chinese when Obsidian is set to Chinese (简体中文 / 繁體中文), and in English for every other language. Restart Obsidian after changing its language. Under **Settings → Quick add parsing** you choose which languages' quick-add keywords are recognized: Chinese (`明天`, `下周五`, `每2周`, `重要`, `下午3点半`, `12月9日`), English (`tomorrow`, `next friday`, `every 2 weeks`, `important`, `3pm`), or both. Each option lists the keywords it recognizes. Both languages are enabled by default. `#tags`, times such as `15:30` and dates such as `12/9` and `2026-12-09` always work.
+
+Translations are managed with [i18next](https://www.i18next.com/) and live in `src/locales/en.json` and `src/locales/zh.json`; translation keys are type-checked against `en.json` at build time.
 
 ### 🛠️ Build from Source
 
@@ -164,7 +178,7 @@ npm run build
 
 ### 🌟 核心亮点
 
-* **纯本地 Markdown，数据零锁定**：每个清单就是一个 `.md` 文件（默认存于 `时序/事项`），完整保留 YAML Frontmatter 与正文前言；不自动归档，历史已完成任务随时全文检索命中。
+* **纯本地 Markdown，数据零锁定**：每个清单就是一个 `.md` 文件（中文界面默认存于 `时序/事项`，其他语言为 `Shixu/Tasks`；首次启动时按当时的语言确定并保存），完整保留 YAML Frontmatter 与正文前言；不自动归档，历史已完成任务随时全文检索命中。
 
 * **10 大核心视图，覆盖「计划 → 执行 → 复盘」全闭环**：
 
@@ -195,6 +209,8 @@ npm run build
 * **子任务层级与 `#标签` 体系**：子任务带缩进与 `1.5px` 竖向引导线，未完成置顶、已完成折叠；侧边栏常驻「标签」总览与计数，点击即可跨视图筛选（自动递归匹配子任务标签）。
 
 * **PC 与移动端双端深度打磨**：桌面端支持快捷键与拖拽；移动端配备 48px 单行顶栏、侧滑 `☰` 抽屉、40×40px 大触控圆圈、500ms 长按快捷菜单、手势滑闭与底部安全区避让。
+
+* **界面语言**：跟随 Obsidian 的语言设置——选择中文（简体 / 繁體）时显示中文界面，选择其他任何语言时显示英文界面（切换语言后需重启 Obsidian）。
 
 ### 📦 安装方式
 
