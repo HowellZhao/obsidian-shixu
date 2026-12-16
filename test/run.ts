@@ -1,7 +1,9 @@
-import { parseSmartInput, nextOccurrence, humanRepeat, overdueDays } from "../src/dates";
+import { parseSmartInput, nextOccurrence, humanRepeat, humanDate, overdueDays, canonicalRepeat } from "../src/dates";
+import { resolveLang, setLang } from "../src/i18n";
 import { parseMarkdown, serializeTasks } from "../src/store";
 
 const NOW = "2026-12-05"; // 周六
+setLang("zh");
 const assert = (cond: boolean, msg: string) => {
   if (!cond) {
     console.error("FAIL:", msg);
@@ -63,3 +65,92 @@ assert(p.title === "版本 1.2.3 发布" && p.time === null, "版本号不误判
 const a = parseMarkdown("- [ ] A\n  - [ ] A1", "3:");
 const b = parseMarkdown("- [ ] B", "7:");
 assert(a[0].id === "3:0" && a[0].children[0].id === "3:1" && b[0].id === "7:0", "跨清单 id 唯一");
+
+// ---- 界面语言：中文界面仅用于 zh*，其余语言回退英文 ----
+assert(resolveLang("zh") === "zh" && resolveLang("zh-TW") === "zh", "zh / zh-TW → 中文");
+assert(resolveLang(null) === "en" && resolveLang("en") === "en", "未设置 / en → 英文");
+assert(resolveLang("de") === "en" && resolveLang("ja") === "en" && resolveLang("fr") === "en", "不支持的语言 → 英文");
+assert(canonicalRepeat("every 1 week") === "every week" && canonicalRepeat("every 2 weeks") === null, "canonicalRepeat");
+setLang("en");
+assert(humanRepeat("every weekday") === "Every weekday", humanRepeat("every weekday"));
+assert(humanRepeat("every month") === "Monthly" && humanRepeat("every 3 days") === "Every 3 days", "英文重复规则");
+assert(humanDate("2026-12-06", NOW) === "Tomorrow" && humanDate("2026-12-19", NOW) === "12/19 Sat", humanDate("2026-12-19", NOW));
+setLang("zh");
+assert(humanDate("2026-12-06", NOW) === "明天", "中文 humanDate");
+
+// ---- i18next 资源：中英文键一致、插值与复数 ----
+import en from "../src/locales/en.json";
+import zh from "../src/locales/zh.json";
+import { tr } from "../src/i18n";
+const flatKeys = (o: any, pre = ""): string[] =>
+  Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flatKeys(v, `${pre}${k}.`) : [`${pre}${k}`.replace(/_(one|other)$/, "")]));
+const enKeys = new Set(flatKeys(en));
+const zhKeys = new Set(flatKeys(zh));
+const missingZh = [...enKeys].filter((k) => !zhKeys.has(k));
+const extraZh = [...zhKeys].filter((k) => !enKeys.has(k));
+assert(!missingZh.length && !extraZh.length, `中英文键一致 (缺 ${missingZh.join(",")} 多 ${extraZh.join(",")})`);
+setLang("en");
+assert(tr("view.matchedTasks", { count: 1 }) === "1 task" && tr("view.matchedTasks", { count: 3 }) === "3 tasks", tr("view.matchedTasks", { count: 3 }));
+assert(tr("common.newTaskIn", { name: "<Inbox>" }) === 'New task in "<Inbox>"', "插值不做 HTML 转义");
+setLang("zh");
+assert(tr("view.matchedTasks", { count: 3 }) === "共 3 项", tr("view.matchedTasks", { count: 3 }));
+assert(humanRepeat("every 2 weeks") === "每2周" && humanRepeat("every year") === "每年", "中文重复规则");
+
+// ---- 首次启动的默认文件夹（模块加载时语言为英文：node 环境无 localStorage） ----
+import { resolveInitialSettings, setFieldNames, parseTaskLine, serializeTask, LEGACY_FIELD_NAMES } from "../src/store";
+void (async () => {
+  const none = async () => false;
+  let r = await resolveInitialSettings({}, none);
+  assert(r.folder === "Shixu/Tasks" && r.memoFolder === "Shixu/Memos", `新用户使用当前语言默认文件夹 ${JSON.stringify(r)}`);
+  assert(r.fieldNames?.important === "important" && r.fieldNames?.yes === "yes", `新用户使用当前语言字段名 ${JSON.stringify(r.fieldNames)}`);
+  assert(JSON.stringify(r.quickAddLanguages) === '["zh","en"]', `新用户默认同时启用中英文快捷输入解析 ${JSON.stringify(r.quickAddLanguages)}`);
+  r = await resolveInitialSettings({}, async (p) => p === "时序/事项");
+  assert(r.folder === "时序/事项" && r.memoFolder === "Shixu/Memos", `老用户沿用已存在的中文文件夹 ${JSON.stringify(r)}`);
+  assert(r.fieldNames?.important === "重要" && r.fieldNames?.yes === "是", "有旧文件夹的老用户沿用中文字段名");
+  assert(JSON.stringify(r.quickAddLanguages) === '["zh","en"]', "老用户同样默认同时启用中英文快捷输入解析");
+  r = await resolveInitialSettings({ folder: "Work", memoFolder: "Notes", fieldNames: { important: "i", urgent: "u", postponed: "p", yes: "y" }, quickAddLanguages: [] }, async () => true);
+  assert(!Object.keys(r).length, "已保存的设置保持不变");
+  r = await resolveInitialSettings({ folder: "Work" }, none);
+  assert(!("folder" in r) && r.memoFolder === "Shixu/Memos", "只补全缺失的字段");
+  assert(r.fieldNames?.important === "重要", "已有 data.json 的老用户沿用中文字段名");
+})();
+
+// ---- Markdown 字段名可配置；内置中英文字段名始终可识别 ----
+setFieldNames({ important: "important", urgent: "urgent", postponed: "postponed", yes: "yes" });
+let line = parseTaskLine("- [ ] 写周报 [重要::是] [紧急::是] [顺延::3]")!;
+assert(line.important && line.urgent && line.postponed === 3 && line.title === "写周报", "英文设置下仍识别中文字段");
+assert(serializeTask(line) === "- [ ] 写周报 [important::yes] [urgent::yes] [postponed::3]", serializeTask(line));
+setFieldNames({ important: "prio", urgent: "rush", postponed: "delay", yes: "ja" });
+line = parseTaskLine("- [ ] A [prio:: ja] [urgent::true] [delay::2]")!;
+assert(line.important && line.urgent && line.postponed === 2 && line.title === "A", `自定义字段名 ${JSON.stringify(line)}`);
+assert(serializeTask(line) === "- [ ] A [prio::ja] [rush::ja] [delay::2]", serializeTask(line));
+line = parseTaskLine("- [ ] B [prio::nein]")!;
+assert(!line.important && line.title === "B [prio::nein]", "非“是”值不视为标记");
+setFieldNames(LEGACY_FIELD_NAMES);
+
+// ---- 快捷输入解析语言：英文 / 中文 / 同时启用 / 全部关闭 ----
+import { setQuickAddLanguages } from "../src/dates";
+setQuickAddLanguages(["en"]);
+const en1 = parseSmartInput("Report tomorrow 3pm important #work", NOW);
+assert(en1.title === "Report" && en1.due === "2026-12-06" && en1.time === "15:00" && en1.important && en1.tags[0] === "work", `英文关键词 ${JSON.stringify(en1)}`);
+const en2 = parseSmartInput("Retro every 2 weeks next Monday", NOW);
+assert(en2.title === "Retro" && en2.repeat === "every 2 weeks" && en2.due === "2026-12-14", `英文 every N / next ${JSON.stringify(en2)}`);
+const en3 = parseSmartInput("Standup weekdays 9:30am Important and Urgent", NOW);
+assert(en3.title === "Standup" && en3.repeat === "every weekday" && en3.time === "09:30" && en3.important && en3.urgent, `英文工作日/大小写 ${JSON.stringify(en3)}`);
+const en4 = parseSmartInput("Todays notes on Mondays", NOW);
+assert(en4.title === "Todays notes on Mondays" && !en4.due, `英文关键词需为独立词 ${JSON.stringify(en4)}`);
+const en5 = parseSmartInput("Pay rent end of month daily 12pm", NOW);
+assert(en5.due === "2026-12-31" && en5.repeat === "every day" && en5.time === "12:00" && en5.title === "Pay rent", `多词关键词 ${JSON.stringify(en5)}`);
+const en6 = parseSmartInput("明天下午3点 评审 重要", NOW);
+assert(!en6.due && !en6.time && !en6.important, `仅英文时不识别中文关键词 ${JSON.stringify(en6)}`);
+setQuickAddLanguages(["zh"]);
+const zh1 = parseSmartInput("Report tomorrow 3pm important", NOW);
+assert(!zh1.due && !zh1.time && !zh1.important, `仅中文时不识别英文关键词 ${JSON.stringify(zh1)}`);
+assert(parseSmartInput("工作日志", NOW).repeat === null, "“工作日志”不被拆开");
+setQuickAddLanguages(["zh", "en"]);
+const both = parseSmartInput("明天 Report 3pm important 每周", NOW);
+assert(both.due === "2026-12-06" && both.time === "15:00" && both.important && both.repeat === "every week" && both.title === "Report", `中英文同时启用 ${JSON.stringify(both)}`);
+setQuickAddLanguages([]);
+const none2 = parseSmartInput("明天 tomorrow 15:30 12/9 #tag", NOW);
+assert(none2.title === "明天 tomorrow" && none2.time === "15:30" && none2.due === "2026-12-09" && none2.tags[0] === "tag", `全部关闭时仅识别通用格式 ${JSON.stringify(none2)}`);
+setQuickAddLanguages(["zh"]);
