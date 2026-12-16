@@ -95,6 +95,46 @@ export function initPillGroup(group: HTMLElement) {
   });
 }
 
+/** 将一组操作按钮变为工具栏：方向键 / Home / End 只移动焦点（不触发按钮），整组只占一个 Tab 位（roving tabindex） */
+export function initToolbarGroup(group: HTMLElement, buttons: HTMLButtonElement[], tabStop = 0, onFocusIndex?: (index: number) => void) {
+  group.setAttr("role", "toolbar");
+  const setTabStop = (index: number) => buttons.forEach((b, i) => (b.tabIndex = i === index ? 0 : -1));
+  setTabStop(Math.min(Math.max(tabStop, 0), buttons.length - 1));
+  buttons.forEach((b, i) =>
+    b.addEventListener("focus", () => {
+      setTabStop(i);
+      onFocusIndex?.(i);
+    })
+  );
+  group.addEventListener("keydown", (ev) => {
+    const cur = buttons.indexOf(ev.target as HTMLButtonElement);
+    if (cur < 0 || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    let next: number;
+    switch (ev.key) {
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = (cur - 1 + buttons.length) % buttons.length;
+        break;
+      case "ArrowRight":
+      case "ArrowDown":
+        next = (cur + 1) % buttons.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = buttons.length - 1;
+        break;
+      default:
+        return;
+    }
+    ev.preventDefault();
+    // 避免外层视图把方向键当作任务列表上下切换
+    ev.stopPropagation();
+    buttons[next].focus();
+  });
+}
+
 /** 胶囊文字：附带不可见的加粗副本（见 .sx-pill-label::after），按加粗宽度预留空间，切换选中时不抖动 */
 export function createPillLabel(pill: HTMLElement, text: string) {
   const label = pill.createSpan("sx-pill-label");

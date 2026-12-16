@@ -1,7 +1,7 @@
 // 主视图 v3.0：极简专注架构 · 侧边栏可拖拽清单 + 列表/看板双模式 + 绿色热力月历滚动流 + 单列一周 + 多日层叠一天 + 小时时间轴日程 + 悬浮详情抽屉
 import { ItemView, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
-import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, createPillLabel, initPillGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
+import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, createPillLabel, initPillGroup, initToolbarGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 import { TagSuggest } from "./suggest";
@@ -141,6 +141,9 @@ export class ShixuView extends ItemView {
   private focusSubtaskInput = false;
   /** 详情抽屉优先级胶囊切换后重绘时，恢复键盘焦点到选中胶囊 */
   private focusDetailPriority = false;
+  /** 详情抽屉快捷日期按钮：工具栏当前 Tab 位，以及点击后重绘时是否恢复焦点 */
+  private detailQuickIndex = 0;
+  private focusDetailQuick = false;
   private expanded = new Set<string>();
   private expandedDoneSubs = new Set<string>();
   private collapsedGroups = new Set<string>();
@@ -591,6 +594,12 @@ export class ShixuView extends ItemView {
       this.focusDetailPriority = false;
       const pill = body.querySelector<HTMLButtonElement>(".sx-detail .sx-detail-pri-pills button[tabindex='0']");
       if (pill) pill.focus();
+    }
+
+    if (this.focusDetailQuick) {
+      this.focusDetailQuick = false;
+      const quick = body.querySelector<HTMLButtonElement>(".sx-detail .sx-detail-quick button[tabindex='0']");
+      if (quick) quick.focus();
     }
   }
 
@@ -3256,17 +3265,24 @@ export class ShixuView extends ItemView {
     if (t.status === " ") {
       const base = parseDateOrToday(today());
       const quickRow = schedCard.createDiv("sx-detail-row sx-detail-quick");
-      const q = (label: string, dateStr: string | null) =>
-        quickRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: label }).addEventListener("click", () => {
+      const quickBtns: HTMLButtonElement[] = [];
+      const q = (label: string, dateStr: string | null) => {
+        const btn = quickRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: label });
+        btn.addEventListener("click", () => {
+          // 抽屉会随数据更新整体重绘：若焦点在快捷按钮组内，重绘后恢复到该按钮
+          if (quickRow.contains(document.activeElement)) this.focusDetailQuick = true;
           if (dateStr === null) void this.store.update(t.id, { due: null, startDate: null });
           else void this.store.postpone(t.id, dateStr);
         });
+        quickBtns.push(btn);
+      };
       q("今天", today());
       q("明天", fmtDate(addDays(base, 1)));
       q("周末", fmtDate(addDays(base, (6 - base.getDay() + 7) % 7 || 6)));
       q("下周", fmtDate(addDays(base, 7)));
       q("下月", fmtDate(new Date(base.getFullYear(), base.getMonth() + 1, Math.min(base.getDate(), new Date(base.getFullYear(), base.getMonth() + 2, 0).getDate()))));
       if (t.due || t.startDate) q("清除", null);
+      initToolbarGroup(quickRow, quickBtns, this.detailQuickIndex, (i) => (this.detailQuickIndex = i));
     }
 
     // 优先级：与「新建事项」弹窗统一的四象限彩色胶囊
