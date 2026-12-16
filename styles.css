@@ -5563,3 +5563,14 @@
   line-height: 1.48;
   padding: 6px 4px 12px;
 }
+
+/* 新建事项弹窗：胶囊组键盘焦点指示 */
+.modal .sx-addmodal button.sx-add-pill:focus-visible,
+.sx-modal button.sx-add-pill:focus-visible {
+  outline: 2px solid #0071e3 !important;
+  outline-offset: 2px;
+}
+.theme-dark .modal .sx-addmodal button.sx-add-pill:focus-visible,
+.theme-dark .sx-modal button.sx-add-pill:focus-visible {
+  outline-color: #60a5fa !important;
+}

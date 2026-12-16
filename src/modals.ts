@@ -52,6 +52,52 @@ export function renderSmartPreview(container: HTMLElement, raw: string) {
   }
 }
 
+/** 将一组胶囊按钮变为单选组：方向键切换选中项，仅选中项可通过 Tab 聚焦（roving tabindex） */
+export function initPillGroup(group: HTMLElement, label: string) {
+  group.setAttr("role", "radiogroup");
+  group.setAttr("aria-label", label);
+  group.addEventListener("keydown", (ev) => {
+    const pills = Array.from(group.querySelectorAll<HTMLButtonElement>("button.sx-add-pill"));
+    const cur = pills.indexOf(ev.target as HTMLButtonElement);
+    if (cur < 0 || !pills.length) return;
+    let next: number;
+    switch (ev.key) {
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = (cur - 1 + pills.length) % pills.length;
+        break;
+      case "ArrowRight":
+      case "ArrowDown":
+        next = (cur + 1) % pills.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = pills.length - 1;
+        break;
+      default:
+        return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    ev.preventDefault();
+    pills[next].click();
+    pills[next].focus();
+  });
+}
+
+/** 同步胶囊组选中状态（样式 + ARIA + tabindex）；无选中项时首个胶囊可聚焦 */
+export function syncPillGroup(pills: HTMLButtonElement[], isOn: (i: number) => boolean) {
+  const states = pills.map((_, i) => isOn(i));
+  const tabIdx = Math.max(0, states.indexOf(true));
+  pills.forEach((el, i) => {
+    el.setAttr("role", "radio");
+    el.toggleClass("is-on", states[i]);
+    el.setAttr("aria-checked", states[i] ? "true" : "false");
+    el.tabIndex = i === tabIdx ? 0 : -1;
+  });
+}
+
 export class TextPromptModal extends Modal {
   constructor(
     app: App,
@@ -294,6 +340,7 @@ export class AddTaskModal extends Modal {
     const spanBadge = dateHead.createSpan("sx-add-span-badge sx-hidden");
 
     const quickDates = dateSection.createDiv("sx-add-pills");
+    initPillGroup(quickDates, "快捷日期");
     const datePresets = [
       { label: "今天", val: nowStr },
       { label: "明天", val: tmrStr },
@@ -317,7 +364,10 @@ export class AddTaskModal extends Modal {
     const timeInput = timeCol.createEl("input", { cls: "sx-add-field sx-field-date", type: "time", value: this.opts.timeStr || "" });
 
     const syncDateUi = () => {
-      for (const p of presetBtns) p.el.toggleClass("is-on", !curStartDate && p.val === curDate);
+      syncPillGroup(
+        presetBtns.map((p) => p.el),
+        (i) => !curStartDate && presetBtns[i].val === curDate
+      );
       if (curStartDate && curDate && curStartDate < curDate) {
         const days = diffDays(curStartDate, curDate) + 1;
         spanBadge.setText(`持续 ${days} 天`);
@@ -361,6 +411,7 @@ export class AddTaskModal extends Modal {
     const priSection = this.contentEl.createDiv("sx-add-sec");
     priSection.createDiv("sx-add-sec-lbl").setText("优先级");
     const priPills = priSection.createDiv("sx-add-pills");
+    initPillGroup(priPills, "优先级");
     const priOpts = [
       { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
       { label: "重要", imp: true, urg: false, cls: "is-q2" },
@@ -369,7 +420,10 @@ export class AddTaskModal extends Modal {
     ];
     const priBtns: { imp: boolean; urg: boolean; el: HTMLButtonElement }[] = [];
     const syncPri = () => {
-      for (const x of priBtns) x.el.toggleClass("is-on", x.imp === important && x.urg === urgent);
+      syncPillGroup(
+        priBtns.map((x) => x.el),
+        (i) => priBtns[i].imp === important && priBtns[i].urg === urgent
+      );
     };
     for (const o of priOpts) {
       const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` });
