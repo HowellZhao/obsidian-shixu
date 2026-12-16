@@ -787,6 +787,8 @@ export class ShixuView extends ItemView {
 
   private openListMenu(ev: MouseEvent, l: ListInfo) {
     const menu = new Menu();
+    menu.addItem((m) => m.setTitle(tr("common.newTask")).setIcon("plus").onClick(() => this.openContextAddModal({ defaultList: l.name })));
+    menu.addSeparator();
     menu.addItem((m) => m.setTitle(tr("common.iconColor")).setIcon("palette").onClick(() => new ListAppearanceModal(this.app, this.store, l.name).open()));
     menu.addItem((m) => m.setTitle(tr("view.renameList")).setIcon("pencil").onClick(() => this.promptRenameList(l.name)));
     menu.addItem((m) => m.setTitle(tr("view.moveUpLeft")).setIcon("arrow-up").onClick(() => this.store.moveList(l.name, -1)));
