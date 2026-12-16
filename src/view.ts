@@ -1548,6 +1548,12 @@ export class ShixuView extends ItemView {
         this.openListMenu(ev, l);
       });
 
+      head.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.openListMenu(ev, l);
+      });
+
       head.addEventListener("click", () => {
         if (this.collapsedGroups.has(`all:${l.name}`)) this.collapsedGroups.delete(`all:${l.name}`);
         else this.collapsedGroups.add(`all:${l.name}`);
