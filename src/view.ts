@@ -429,7 +429,15 @@ export class ShixuView extends ItemView {
 
   // ---------- 滚动位置保存与恢复 ----------
 
-  private captureScroll(): { boardLeft: number; boardTop: number; cols: Map<string, number>; detailTop: number; memoListTop: number } {
+  private captureScroll(): {
+    boardLeft: number;
+    boardTop: number;
+    cols: Map<string, number>;
+    detailTop: number;
+    detailTaskId: string | null;
+    detailBodyTop: number;
+    memoListTop: number;
+  } {
     const board = this.contentEl.querySelector<HTMLElement>(".sx-board");
     const cols = new Map<string, number>();
     this.contentEl.querySelectorAll<HTMLElement>("[data-scroll-key]").forEach((el) => {
@@ -437,12 +445,15 @@ export class ShixuView extends ItemView {
       if (k) cols.set(k, el.scrollTop);
     });
     const detail = this.contentEl.querySelector<HTMLElement>(".sx-detail");
+    const detailBody = detail?.querySelector<HTMLElement>(".sx-detail-body");
     const memoList = this.contentEl.querySelector<HTMLElement>(".sx-memo-list");
     return {
       boardLeft: board?.scrollLeft || 0,
       boardTop: board?.scrollTop || 0,
       cols,
       detailTop: detail?.scrollTop || 0,
+      detailTaskId: detail?.dataset.taskId ?? null,
+      detailBodyTop: detailBody?.scrollTop || 0,
       memoListTop: memoList?.scrollTop || 0,
     };
   }
@@ -459,6 +470,15 @@ export class ShixuView extends ItemView {
     });
     const detail = this.contentEl.querySelector<HTMLElement>(".sx-detail");
     if (detail) detail.scrollTop = snap.detailTop;
+    // 详情抽屉重绘（如添加标签）后保持滚动位置；切换到其他任务时从顶部开始
+    const detailBody = detail?.querySelector<HTMLElement>(".sx-detail-body");
+    if (detail && detailBody && snap.detailTaskId !== null && detail.dataset.taskId === snap.detailTaskId) {
+      detailBody.scrollTop = snap.detailBodyTop;
+      // 标题/备注输入框在下一帧才按内容伸缩高度，届时再恢复一次，避免内容高度不足导致位置被截断
+      window.requestAnimationFrame(() => {
+        if (detailBody.isConnected) detailBody.scrollTop = snap.detailBodyTop;
+      });
+    }
     const memoList = this.contentEl.querySelector<HTMLElement>(".sx-memo-list");
     if (memoList) memoList.scrollTop = snap.memoListTop;
   }
@@ -513,6 +533,7 @@ export class ShixuView extends ItemView {
           });
         });
         const detailEl = body.createDiv("sx-detail");
+        detailEl.dataset.taskId = hit.task.id;
         this.bindDrawerSwipeClose(detailEl, "right", () => {
           void this.flushPendingEdits().then(() => {
             this.selectedId = null;
