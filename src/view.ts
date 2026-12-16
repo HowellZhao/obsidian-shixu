@@ -748,7 +748,8 @@ export class ShixuView extends ItemView {
     const tagHead = el.createDiv("sx-rail-group sx-rail-group-row");
     tagHead.createSpan().setText(tr("common.tags"));
     if (this.activeTag) {
-      const clr = tagHead.createEl("button", { cls: "sx-rail-tag-clear", text: tr("common.clear") });
+      const clr = tagHead.createEl("button", { cls: "sx-rail-tag-clear", title: tr("view.clearTagFilter") });
+      setIcon(clr, "x");
       clr.addEventListener("click", () => {
         this.activeTag = null;
         this.mobileNavOpen = false;

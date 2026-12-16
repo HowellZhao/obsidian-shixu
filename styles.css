@@ -4611,14 +4611,29 @@
 .sx-help-title:first-child {
   margin-top: 0;
 }
-.sx-rail-tag-clear {
+.sx-root button.sx-rail-tag-clear {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  margin: 0;
   border: none;
+  border-radius: 5px;
   background: transparent;
-  color: var(--sx-primary);
-  font-size: 11px;
+  color: var(--sx-meta-ink);
   cursor: pointer;
-  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   box-shadow: none;
+}
+.sx-root button.sx-rail-tag-clear svg {
+  width: 13px;
+  height: 13px;
+}
+.sx-root button.sx-rail-tag-clear:hover {
+  background: var(--sx-hover);
+  color: var(--sx-primary);
 }
 .sx-rail-tags {
   display: flex;
