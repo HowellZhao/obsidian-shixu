@@ -5595,10 +5595,16 @@
 .sx-root .sx-detail textarea.sx-detail-title.sx-auto-ta:focus,
 .sx-detail textarea.sx-detail-note.sx-auto-ta:focus,
 .modal .sx-addmodal .sx-add-btns button:not(.clickable-icon):focus,
-.sx-detail .sx-detail-btns button:not(.clickable-icon):focus {
+.sx-detail .sx-detail-btns button:not(.clickable-icon):focus,
+.sx-detail .sx-detail-quick button.sx-btn-xs:not(.clickable-icon):focus,
+.sx-detail .sx-detail-head button:not(.clickable-icon):focus,
+.sx-detail .sx-subtask button:not(.clickable-icon):focus {
   outline: none !important;
   border-color: var(--sx-focus-ring) !important;
   box-shadow: var(--sx-focus-glow) !important;
+}
+.sx-detail .sx-subtask button {
+  border-radius: 6px;
 }
 .sx-detail .sx-subtask input[type="text"] {
   border-radius: 6px;
