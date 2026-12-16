@@ -2100,6 +2100,45 @@
   color: var(--sx-primary);
 }
 
+/* 侧边栏清单：悬停时以「更多」按钮（⋯）替换未完成数徽标 */
+.sx-rail-trail {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: 20px;
+}
+.sx-root .sx-rail-more {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sx-muted);
+  cursor: pointer;
+}
+.sx-root .sx-rail-more svg {
+  width: 14px;
+  height: 14px;
+}
+.sx-root .sx-rail-more:hover {
+  background: color-mix(in srgb, var(--sx-muted) 16%, transparent);
+  color: var(--text-normal);
+}
+.sx-rail-list-item:hover .sx-rail-trail .sx-rail-badge,
+.sx-rail-list-item:focus-within .sx-rail-trail .sx-rail-badge {
+  display: none;
+}
+.sx-root .sx-rail-list-item:hover .sx-rail-more,
+.sx-root .sx-rail-list-item:focus-within .sx-rail-more {
+  display: inline-flex;
+}
+
 /* 顶栏分段切换（仅今天 / 近3天 / 近7天） */
 .sx-seg-group {
   display: inline-flex;
