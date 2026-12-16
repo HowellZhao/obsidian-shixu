@@ -4978,8 +4978,15 @@
 .sx-add-field-col {
   display: flex;
   flex-direction: column;
+  /* 标签换行时：同一行内各输入框顶部对齐，标签底部紧贴输入框 */
+  justify-content: flex-end;
+  align-self: stretch;
   gap: 4px;
   min-width: 0;
+}
+/* 纵向标签列中输入框保持自身高度（.sx-add-field 的 flex: 1 只用于横向行） */
+.sx-add-field-col > .sx-add-field {
+  flex: 0 0 auto;
 }
 .sx-add-field-cap {
   font-size: 11px;
