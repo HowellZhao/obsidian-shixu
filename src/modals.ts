@@ -52,7 +52,7 @@ export function renderSmartPreview(container: HTMLElement, raw: string) {
   }
 }
 
-/** 将一组胶囊按钮变为单选组：方向键切换选中项，仅选中项可通过 Tab 聚焦（roving tabindex） */
+/** 将一组胶囊按钮变为单选组：方向键 / Home / End / 数字键切换选中项，仅选中项可通过 Tab 聚焦（roving tabindex） */
 export function initPillGroup(group: HTMLElement, label: string) {
   group.setAttr("role", "radiogroup");
   group.setAttr("aria-label", label);
@@ -77,6 +77,13 @@ export function initPillGroup(group: HTMLElement, label: string) {
         next = pills.length - 1;
         break;
       default:
+        // 数字键：1-9 按从左到右的序号选中；0 选中默认项（目前默认项总是最后一个：「无日期」/「普通」）
+        if (/^[0-9]$/.test(ev.key)) {
+          const n = Number(ev.key);
+          next = n === 0 ? pills.length - 1 : n - 1;
+          if (next >= pills.length) return;
+          break;
+        }
         return;
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
