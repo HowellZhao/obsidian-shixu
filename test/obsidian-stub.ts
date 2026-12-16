@@ -5,6 +5,10 @@ export class TFile {
   path = "";
   basename = "";
 }
+export class TFolder {
+  path = "";
+  name = "";
+}
 export class Events {
   on() {
     return { unsubscribe() {} };

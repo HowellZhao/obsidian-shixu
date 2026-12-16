@@ -2072,6 +2072,51 @@
   background: var(--sx-hover);
   color: var(--sx-primary);
 }
+.sx-rail-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.sx-root button.sx-rail-tree-toggle.is-active {
+  background: color-mix(in srgb, var(--sx-primary) 12%, transparent);
+  color: var(--sx-primary);
+}
+/* 树状显示「我的清单」：按层级缩进，文件夹行可折叠 */
+.sx-rail-list-item .sx-rail-left,
+.sx-rail-folder-item .sx-rail-left,
+.sx-rail-tag-item .sx-rail-left {
+  padding-left: calc(var(--sx-depth, 0) * 14px);
+}
+.sx-rail-folder-item {
+  color: var(--sx-meta-ink);
+}
+.sx-rail-folder-item .sx-rail-icon {
+  width: 17px;
+  justify-content: center;
+}
+.sx-rail-folder-item .sx-rail-icon svg {
+  width: 14px;
+  height: 14px;
+}
+/* 树状显示「标签」：折叠箭头占位对齐，纯分组行（父级本身未作为标签使用）弱化显示 */
+.sx-rail-tag-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  margin-right: -4px;
+  color: var(--sx-meta-ink);
+}
+.sx-rail-tag-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+.sx-rail-tag-group,
+.sx-rail-tag-group .sx-rail-hash {
+  color: var(--sx-meta-ink);
+}
 .sx-list-ic-xs {
   width: 17px;
   height: 17px;
