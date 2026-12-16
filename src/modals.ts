@@ -419,7 +419,9 @@ export class AddTaskModal extends Modal {
       value: this.opts.defaultTag ? `#${this.opts.defaultTag}` : "",
     });
 
+    let submitting = false;
     const submit = async (markDone = false) => {
+      if (submitting) return;
       const v = input.value.trim();
       if (!v) {
         input.focus();
@@ -440,6 +442,7 @@ export class AddTaskModal extends Modal {
       const finalDue = dueInput.value || (markDone ? today() : null);
       const finalStart = startInput.value || null;
 
+      submitting = true;
       await this.store.addTask(listName, v, undefined, {
         startDate: finalStart,
         due: finalDue,
@@ -457,20 +460,21 @@ export class AddTaskModal extends Modal {
       this.opts.onDone?.(listName);
     };
 
+    // 键盘提交：单行输入框中按 Enter，或弹窗内任意位置按 Ctrl/Cmd+Enter；Ctrl/Cmd+Shift+Enter 创建并完成
+    this.modalEl.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" || isImeEvent(ev)) return;
+      const withMod = ev.ctrlKey || ev.metaKey;
+      const inSingleLine = ev.target instanceof HTMLInputElement && !ev.shiftKey && !ev.altKey;
+      if (!withMod && !inSingleLine) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      void submit(withMod && ev.shiftKey && !ev.altKey);
+    });
     input.addEventListener("keydown", (ev) => {
       if (isImeEvent(ev)) return;
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        void submit(false);
-      } else if (ev.key === "Escape") {
+      if (ev.key === "Escape") {
         ev.preventDefault();
         this.close();
-      }
-    });
-    noteArea.addEventListener("keydown", (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
-        ev.preventDefault();
-        void submit(false);
       }
     });
 
