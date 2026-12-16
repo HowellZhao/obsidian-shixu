@@ -1536,7 +1536,7 @@ export class ShixuView extends ItemView {
       });
 
       head.createSpan("sx-col-name").setText(l.name);
-      head.createSpan("sx-col-count").setText(String(openCount));
+      this.colCount(head, openCount);
 
       const addSecBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskIn", { name: l.name }) });
       setIcon(addSecBtn, "plus");
@@ -1595,7 +1595,7 @@ export class ShixuView extends ItemView {
     const allHead = allCol.createDiv("sx-col-head");
     setIcon(allHead.createSpan("sx-col-head-ic"), "layers");
     allHead.createSpan("sx-col-name").setText(tr("common.all"));
-    allHead.createSpan("sx-col-count").setText(String(sortedAll.filter((it) => it.task.status === " ").length));
+    this.colCount(allHead, sortedAll.filter((it) => it.task.status === " ").length);
     const allBody = allCol.createDiv("sx-col-body");
     allBody.dataset.scrollKey = "col:__all__";
     this.renderTaskGroup(allBody, sortedAll, "col:__all__");
@@ -1618,7 +1618,7 @@ export class ShixuView extends ItemView {
 
       head.createSpan("sx-col-name").setText(l.name);
       const ordered = this.sortRows(l.tasks.map((task) => ({ list: l, task }))).filter((r) => this.visibleInBoard(r.task));
-      head.createSpan("sx-col-count").setText(String(ordered.filter((r) => r.task.status === " ").length));
+      this.colCount(head, ordered.filter((r) => r.task.status === " ").length);
 
       const addColBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskIn", { name: l.name }) });
       setIcon(addColBtn, "plus");
@@ -1668,7 +1668,7 @@ export class ShixuView extends ItemView {
       const ic = head.createSpan("sx-list-ic c-" + this.store.colorOf(l.name));
       setIcon(ic, this.store.iconOf(l.name));
       head.createSpan("sx-col-name").setText(l.name);
-      head.createSpan("sx-col-count").setText(String(rows.filter((r) => r.task.status === " ").length));
+      this.colCount(head, rows.filter((r) => r.task.status === " ").length);
 
       const body = sec.createDiv("sx-list-sec-body");
       this.renderTaskGroup(body, rows, `undated:${l.name}`, l.name);
@@ -1733,7 +1733,7 @@ export class ShixuView extends ItemView {
               ? tr("common.in2Days")
               : "";
       head.createSpan("sx-day-card-title").setText(rel ? `${rel} · ${md} ${WEEKDAYS[dateObj.getDay()]}` : `${md} ${WEEKDAYS[dateObj.getDay()]}`);
-      head.createSpan("sx-col-count").setText(String(openCount));
+      this.colCount(head, openCount);
       const dayAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskOn", { d }) });
       setIcon(dayAdd, "plus");
       dayAdd.addEventListener("click", (ev) => {
@@ -1792,7 +1792,7 @@ export class ShixuView extends ItemView {
       const head = card.createDiv("sx-day-card-head");
       const md = fmtMonthDay(dateObj);
       head.createSpan("sx-day-card-title").setText(`${WEEKDAYS[dateObj.getDay()]} · ${md}${isToday ? tr("view.todaySuffix") : ""}`);
-      head.createSpan("sx-col-count").setText(String(openCount));
+      this.colCount(head, openCount);
       const wkAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("common.newTaskOn", { d }) });
       setIcon(wkAdd, "plus");
       wkAdd.addEventListener("click", (ev) => {
@@ -1953,7 +1953,7 @@ export class ShixuView extends ItemView {
           : openN > 0
             ? tr("view.badgeOpen", { openN })
             : tr("view.free");
-      head.createSpan("sx-col-count").setText(badgeText);
+      this.colCount(head, rows.length, badgeText);
       const mAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newTaskOn", { ds }) });
       setIcon(mAdd, "plus");
       mAdd.addEventListener("click", (ev) => {
@@ -2009,7 +2009,7 @@ export class ShixuView extends ItemView {
     const allDayCard = wrap.createDiv("sx-timeline-allday");
     const adHead = allDayCard.createDiv("sx-timeline-allday-head");
     adHead.createSpan().setText(tr("view.allDayNoTime"));
-    adHead.createSpan("sx-col-count").setText(String(allDayRows.length));
+    this.colCount(adHead, allDayRows.length);
     if (allDayRows.length) {
       const adBody = allDayCard.createDiv("sx-timeline-allday-body");
       for (const r of this.sortRows(allDayRows)) this.buildTask(adBody, r.list, r.task, 0, undefined, dStr);
@@ -2136,7 +2136,7 @@ export class ShixuView extends ItemView {
         }
       }
       const sorted = this.sortRows(rows);
-      head.createSpan("sx-col-count").setText(String(sorted.filter((r) => r.task.status === " ").length));
+      this.colCount(head, sorted.filter((r) => r.task.status === " ").length);
 
       const addDefaultDate = this.quadDateFilter === "today" ? today() : this.quadDateFilter === "custom" ? this.quadCustomDate : undefined;
       const qAddBtn = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newTaskInQuadrant", { title: q.title }) });
@@ -2195,7 +2195,7 @@ export class ShixuView extends ItemView {
       const head = col.createDiv("sx-col-head");
       setIcon(head.createSpan("sx-col-head-ic"), b.icon);
       head.createSpan("sx-col-name").setText(b.label);
-      head.createSpan("sx-col-count").setText(String(b.items.filter((x) => x.task.status === " ").length));
+      this.colCount(head, b.items.filter((x) => x.task.status === " ").length);
 
       if (b.key !== "custom") {
         const repAdd = head.createEl("button", { cls: "sx-sec-add-btn", title: tr("view.newRecurringTask", { label: b.label }) });
@@ -2632,6 +2632,11 @@ export class ShixuView extends ItemView {
       col.classList.remove("is-dragging");
       this.contentEl.querySelectorAll(".is-drag-over").forEach((el) => el.classList.remove("is-drag-over"));
     });
+  }
+
+  /** Append a `.sx-col-count` badge showing `text` (default: `n`), with an "<n> tasks" tooltip. */
+  private colCount(parent: HTMLElement, n: number, text: string = String(n)) {
+    parent.createSpan({ cls: "sx-col-count", text, attr: { title: tr("view.numTasks", { count: n }) } });
   }
 
   private bindDateDropTarget(el: HTMLElement, dateStr: string) {
@@ -3146,7 +3151,7 @@ export class ShixuView extends ItemView {
     subHead.createDiv("sx-detail-label").setText(tr("view.subtasks"));
     if (t.children.length) {
       const done = t.children.filter((c) => c.status !== " ").length;
-      subHead.createSpan("sx-col-count").setText(`${done}/${t.children.length}`);
+      this.colCount(subHead, t.children.length, `${done}/${t.children.length}`);
     }
 
     const renderDetailSub = (c: TaskNode) => {

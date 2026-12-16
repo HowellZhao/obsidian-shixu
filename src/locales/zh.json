@@ -436,6 +436,7 @@
     "noUnscheduledTasks": "暂无待排期事项",
     "note": "备注",
     "notes": "记录",
+    "numTasks_other": "{{count}} 项任务",
     "openNote": "打开笔记",
     "postponeOneWeek": "顺延一周",
     "postponedBadge_other": "顺延 {{count}} 天",

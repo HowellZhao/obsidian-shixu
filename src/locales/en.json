@@ -450,6 +450,8 @@
     "noUnscheduledTasks": "No unscheduled tasks",
     "note": "Note",
     "notes": "Notes",
+    "numTasks_one": "{{count}} task",
+    "numTasks_other": "{{count}} tasks",
     "openNote": "Open note",
     "postponeOneWeek": "Postpone one week",
     "postponedBadge_one": "Postponed {{count}} day",
