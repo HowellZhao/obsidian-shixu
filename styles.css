@@ -5645,10 +5645,11 @@
   color: #a78bfa;
 }
 
-/* 标题行徽标（顺延 N 天 / 持续 N 天）：负外边距抵消上下内边距，出现或消失时标题行高度不变，下方内容不跳动 */
-.sx-detail-od-badge {
-  margin-block: -3px;
+/* 标题行徽标（顺延 N 天 / 持续 N 天）：标签上下留出与徽标内边距相同的空间，徽标出现或消失时标题行高度不变，下方内容不跳动 */
+.sx-detail-date-head > .sx-detail-label,
+.sx-add-sec-head > .sx-add-sec-lbl {
+  padding-block: 1px;
 }
-.sx-add-span-badge {
-  margin-block: -1px;
+.sx-detail-pri-head > .sx-detail-label {
+  padding-block: 3px;
 }

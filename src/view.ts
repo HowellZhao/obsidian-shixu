@@ -3249,7 +3249,7 @@ export class ShixuView extends ItemView {
     }
 
     // 优先级：与「新建事项」弹窗统一的四象限彩色胶囊
-    const priHead = body.createDiv("sx-detail-date-head");
+    const priHead = body.createDiv("sx-detail-date-head sx-detail-pri-head");
     priHead.createSpan("sx-detail-label").setText("优先级");
     if (t.postponed > 0) priHead.createSpan("sx-detail-od-badge").setText(`顺延 ${t.postponed} 天`);
     const priPills = body.createDiv("sx-detail-pri-pills");
