@@ -102,8 +102,8 @@
 
 /* ---------- 左侧导航栏 ---------- */
 .sx-rail {
-  width: 196px;
-  flex: 0 0 196px;
+  width: var(--sx-rail-width, 196px);
+  flex: 0 0 var(--sx-rail-width, 196px);
   background: var(--sx-card);
   border-right: 1px solid var(--sx-border);
   display: flex;
@@ -5562,4 +5562,41 @@
   font-weight: 600;
   line-height: 1.48;
   padding: 6px 4px 12px;
+}
+
+/* ---------- 侧栏拖动调整宽度 ---------- */
+.sx-rail-resizer {
+  flex: 0 0 8px;
+  width: 8px;
+  margin: 0 -4px;
+  position: relative;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+  align-self: stretch;
+}
+.sx-rail-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.14s ease;
+}
+.sx-rail-resizer:hover::after,
+.sx-rail-resizer.is-dragging::after {
+  background: var(--sx-primary, var(--interactive-accent));
+}
+.sx-root.sx-rail-resizing,
+.sx-root.sx-rail-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+@media (max-width: 760px) {
+  .sx-rail-resizer {
+    display: none !important;
+  }
 }

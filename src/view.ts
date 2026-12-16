@@ -480,6 +480,8 @@ export class ShixuView extends ItemView {
       });
     }
     this.buildRail(railEl);
+    root.style.setProperty("--sx-rail-width", `${this.clampRailWidth(this.store.getSettings().railWidth)}px`);
+    this.buildRailResizer(root.createDiv({ cls: "sx-rail-resizer", attr: { title: "拖动调整侧栏宽度（双击恢复默认）" } }), railEl);
 
     const main = root.createDiv("sx-main");
     this.buildHeader(main.createDiv("sx-header"));
@@ -610,6 +612,57 @@ export class ShixuView extends ItemView {
   }
 
   // ---------- 左侧导航栏（含可拖拽排序的「我的清单」） ----------
+
+  private static readonly RAIL_MIN_WIDTH = 150;
+  private static readonly RAIL_MAX_WIDTH = 480;
+  private static readonly RAIL_DEFAULT_WIDTH = 196;
+
+  private clampRailWidth(w: unknown): number {
+    const n = typeof w === "number" && isFinite(w) ? w : ShixuView.RAIL_DEFAULT_WIDTH;
+    return Math.round(Math.min(ShixuView.RAIL_MAX_WIDTH, Math.max(ShixuView.RAIL_MIN_WIDTH, n)));
+  }
+
+  /** 侧栏右边框拖动调整宽度；宽度保存到设置中，双击恢复默认 */
+  private buildRailResizer(handle: HTMLElement, railEl: HTMLElement) {
+    const root = this.contentEl;
+    const apply = (w: number) => root.style.setProperty("--sx-rail-width", `${w}px`);
+    const commit = (w: number) => {
+      const st = this.store.getSettings();
+      if (st.railWidth === w) return;
+      st.railWidth = w;
+      void this.saveSettings();
+    };
+    handle.addEventListener("pointerdown", (ev: PointerEvent) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      const startX = ev.clientX;
+      const startW = railEl.getBoundingClientRect().width;
+      let cur = this.clampRailWidth(startW);
+      handle.setPointerCapture(ev.pointerId);
+      handle.addClass("is-dragging");
+      root.addClass("sx-rail-resizing");
+      const onMove = (e: PointerEvent) => {
+        cur = this.clampRailWidth(startW + (e.clientX - startX));
+        apply(cur);
+      };
+      const onUp = (e: PointerEvent) => {
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", onUp);
+        handle.removeEventListener("pointercancel", onUp);
+        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+        handle.removeClass("is-dragging");
+        root.removeClass("sx-rail-resizing");
+        commit(cur);
+      };
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", onUp);
+      handle.addEventListener("pointercancel", onUp);
+    });
+    handle.addEventListener("dblclick", () => {
+      apply(ShixuView.RAIL_DEFAULT_WIDTH);
+      commit(ShixuView.RAIL_DEFAULT_WIDTH);
+    });
+  }
 
   private buildRail(el: HTMLElement) {
     const logo = el.createDiv("sx-logo");
