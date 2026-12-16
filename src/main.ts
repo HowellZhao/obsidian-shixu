@@ -1,7 +1,7 @@
 import { App, Notice, Plugin, PluginSettingTab, Setting, TAbstractFile, WorkspaceLeaf } from "obsidian";
 import { KEYWORD_GROUPS, KeywordKey, QUICK_ADD_EXAMPLES, QUICK_ADD_KEYWORDS, QUICK_ADD_LANGS, QuickAddLang, setQuickAddLanguages } from "./dates";
 import { resources, tr } from "./i18n";
-import { AddTaskModal } from "./modals";
+import { AddTaskModal, ConfirmModal } from "./modals";
 import { buildDailyMarkdownReport } from "./stats";
 import {
   DEFAULT_SETTINGS,
@@ -261,6 +261,23 @@ class ShixuSettingTab extends PluginSettingTab {
   private displayFieldSettings(containerEl: HTMLElement) {
     new Setting(containerEl).setName(tr("settings.fieldsHeading")).setDesc(tr("settings.fieldsDesc")).setHeading();
 
+    const inputs: Partial<Record<keyof FieldNames, HTMLInputElement>> = {};
+    const defaults = DEFAULT_SETTINGS.fieldNames;
+    const defaultList = [defaults.important, defaults.urgent, defaults.postponed, defaults.yes].join(tr("common.listSeparator"));
+    new Setting(containerEl)
+      .setName(tr("settings.fieldsReset"))
+      .setDesc(tr("settings.fieldsResetDesc", { names: defaultList }))
+      .addButton((button) =>
+        button.setButtonText(tr("settings.fieldsResetButton")).setIcon("rotate-ccw").onClick(() => {
+          new ConfirmModal(this.app, {
+            title: tr("settings.fieldsReset"),
+            message: tr("settings.fieldsResetConfirm", { names: defaultList }),
+            confirmText: tr("settings.fieldsResetButton"),
+            onConfirm: () => this.resetFieldNames(inputs),
+          }).open();
+        })
+      );
+
     const rows: { key: keyof FieldNames; name: string; desc: string }[] = [
       { key: "important", name: tr("settings.fieldImportant"), desc: tr("settings.fieldImportantDesc") },
       { key: "urgent", name: tr("settings.fieldUrgent"), desc: tr("settings.fieldUrgentDesc") },
@@ -274,11 +291,25 @@ class ShixuSettingTab extends PluginSettingTab {
       });
       new Setting(containerEl).setName(row.name).setDesc(`${row.desc} ${defaults}`).addText((text) => {
         text.setPlaceholder(DEFAULT_SETTINGS.fieldNames[row.key]).setValue(this.plugin.settings.fieldNames[row.key]);
+        inputs[row.key] = text.inputEl;
         text.inputEl.addEventListener("change", () => {
           void this.commitFieldName(row.key, text.inputEl);
         });
       });
     }
+  }
+
+  private async resetFieldNames(inputs: Partial<Record<keyof FieldNames, HTMLInputElement>>) {
+    const next: FieldNames = { ...DEFAULT_SETTINGS.fieldNames };
+    for (const key of Object.keys(next) as (keyof FieldNames)[]) {
+      const input = inputs[key];
+      if (input) input.value = next[key];
+    }
+    const current = getFieldNames();
+    if ((Object.keys(next) as (keyof FieldNames)[]).every((k) => next[k] === current[k])) return;
+    this.plugin.settings.fieldNames = next;
+    await this.plugin.saveSettings();
+    await this.plugin.store.applyFieldNames(next);
   }
 
   private async commitFieldName(key: keyof FieldNames, input: HTMLInputElement) {
