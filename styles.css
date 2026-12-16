@@ -5570,11 +5570,13 @@
 .sx-detail {
   --sx-focus-ring: rgba(0, 113, 227, 0.38);
   --sx-focus-glow: 0 0 0 1px rgba(0, 113, 227, 0.22), 0 0 10px 1px rgba(0, 113, 227, 0.28);
+  --sx-focus-glow-filled: 0 0 0 2px var(--background-primary, #ffffff), 0 0 0 3px rgba(0, 113, 227, 0.5), 0 0 12px 3px rgba(0, 113, 227, 0.3);
 }
 .theme-dark .sx-addmodal,
 .theme-dark .sx-detail {
   --sx-focus-ring: rgba(96, 165, 250, 0.45);
   --sx-focus-glow: 0 0 0 1px rgba(96, 165, 250, 0.25), 0 0 12px 1px rgba(96, 165, 250, 0.32);
+  --sx-focus-glow-filled: 0 0 0 2px var(--background-primary, #1e2028), 0 0 0 3px rgba(96, 165, 250, 0.6), 0 0 14px 3px rgba(96, 165, 250, 0.32);
 }
 .modal .sx-addmodal button.sx-add-pill:focus,
 .modal .sx-addmodal select.sx-add-field:focus,
@@ -5591,7 +5593,9 @@
 .sx-detail .sx-sub-add-box:focus-within,
 .sx-detail .sx-detail-tags.sx-field-tag-box:focus-within,
 .sx-root .sx-detail textarea.sx-detail-title.sx-auto-ta:focus,
-.sx-detail textarea.sx-detail-note.sx-auto-ta:focus {
+.sx-detail textarea.sx-detail-note.sx-auto-ta:focus,
+.modal .sx-addmodal .sx-add-btns button:not(.clickable-icon):focus,
+.sx-detail .sx-detail-btns button:not(.clickable-icon):focus {
   outline: none !important;
   border-color: var(--sx-focus-ring) !important;
   box-shadow: var(--sx-focus-glow) !important;
@@ -5614,4 +5618,8 @@
   visibility: hidden;
   user-select: none;
   pointer-events: none;
+}
+.modal .sx-addmodal .sx-add-btns button.sx-btn-primary:not(.clickable-icon):focus,
+.sx-detail .sx-detail-btns button.sx-btn-primary:not(.clickable-icon):focus {
+  box-shadow: var(--sx-focus-glow-filled) !important;
 }
