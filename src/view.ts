@@ -137,6 +137,7 @@ export class ShixuView extends ItemView {
   private section: Section = "day";
   private activeListName: string | null = null;
   private collapsedListFolders = new Set<string>();
+  private collapsedTagGroups = new Set<string>();
   private query = "";
   private quickFilter: QuickFilter = "all";
   private activeTag: string | null = null;
@@ -695,42 +696,139 @@ export class ShixuView extends ItemView {
     const allTags = this.store.allTags();
     const tagHead = el.createDiv("sx-rail-group sx-rail-group-row");
     tagHead.createSpan().setText(tr("common.tags"));
+    const tagActions = tagHead.createDiv("sx-rail-group-actions");
+    const tagTreeOn = this.store.getSettings().tagTreeView === true;
+    const tagTreeToggle = tagActions.createEl("button", {
+      cls: "sx-rail-plus sx-rail-tree-toggle" + (tagTreeOn ? " is-active" : ""),
+      title: tagTreeOn ? tr("view.showListsFlat") : tr("view.showListsAsTree"),
+      attr: { "aria-pressed": String(tagTreeOn) },
+    });
+    setIcon(tagTreeToggle, "folder-tree");
+    tagTreeToggle.addEventListener("click", () => {
+      void (async () => {
+        this.store.getSettings().tagTreeView = !tagTreeOn;
+        await this.saveSettings();
+        this.render();
+      })();
+    });
+
     if (this.activeTag) {
-      const clr = tagHead.createEl("button", { cls: "sx-rail-tag-clear", text: tr("common.clear") });
+      const clr = tagActions.createEl("button", { cls: "sx-rail-tag-clear", text: tr("common.clear") });
       clr.addEventListener("click", () => {
         this.activeTag = null;
         this.mobileNavOpen = false;
         this.render();
       });
     }
+
     const tagWrap = el.createDiv("sx-rail-tags");
     if (!allTags.length) {
       tagWrap.createDiv("sx-rail-empty-tag").setText(tr("view.noTagsYetTypeTagIn"));
+    } else if (tagTreeOn) {
+      this.renderRailTagTree(tagWrap, allTags);
     } else {
       for (const item of allTags) {
-        const isOn = this.activeTag === item.tag;
-        const row = tagWrap.createDiv("sx-rail-item sx-rail-tag-item" + (isOn ? " is-active" : ""));
-        const left = row.createDiv("sx-rail-left");
-        left.createSpan("sx-rail-hash").setText("#");
-        left.createSpan("sx-rail-label").setText(item.tag);
-        if (item.count > 0) row.createSpan("sx-rail-badge").setText(String(item.count));
-        row.addEventListener("click", () => {
-      void (async () => {
-          if (this.pendingMemoFlush) {
-            await this.pendingMemoFlush();
-            this.pendingMemoFlush = null;
-          }
-          this.activeTag = this.activeTag === item.tag ? null : item.tag;
-          if (this.activeTag && (this.section === "memo" || this.section === "stats")) {
-            this.section = "list";
-          }
-          this.mobileNavOpen = false;
-          this.render();
-
-      })();
-    });
+        this.renderRailTagItem(tagWrap, item.tag, item.tag, item.count, 0);
       }
     }
+  }
+
+  /** 侧边栏中的一个标签条目：点击按该 #标签 筛选，再次点击取消；可带折叠箭头（树状显示中含子标签时） */
+  private renderRailTagItem(
+    el: HTMLElement,
+    tag: string,
+    label: string,
+    count: number,
+    depth: number,
+    /** 树状显示时传入：有子标签则带折叠箭头，否则为 null（留出同宽空位以对齐） */
+    toggle?: { collapsed: boolean; onToggle: () => void } | null
+  ) {
+    const isOn = tag && this.activeTag === tag;
+    const row = el.createDiv("sx-rail-item sx-rail-tag-item" + (toggle ? " sx-rail-tag-group" : "") + (isOn ? " is-active" : ""));
+    if (label !== tag) row.title = `#${tag}`;
+    const left = row.createDiv("sx-rail-left");
+    left.style.setProperty("--sx-depth", String(depth));
+    if (toggle) {
+      const chev = left.createSpan("sx-rail-tag-chevron");
+      setIcon(chev, toggle.collapsed ? "chevron-right" : "chevron-down");
+      chev.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        toggle.onToggle();
+      });
+    } else {
+      left.createSpan("sx-rail-hash").setText("#");
+    }
+    left.createSpan("sx-rail-label").setText(label);
+    if (count > 0) row.createSpan("sx-rail-badge").setText(String(count));
+    row.addEventListener("click", () => {
+      void (async () => {
+        if (this.pendingMemoFlush) {
+          await this.pendingMemoFlush();
+          this.pendingMemoFlush = null;
+        }
+        this.activeTag = this.activeTag === tag ? null : tag;
+        if (this.activeTag && (this.section === "memo" || this.section === "stats")) {
+          this.section = "list";
+        }
+        this.mobileNavOpen = false;
+        this.render();
+      })();
+    });
+  }
+
+  /**
+   * 「标签」树状显示：按 #父/子 路径分层。
+   * 同一层级中无子标签的标签排在前，含子标签的分组排在后（与清单树一致），各自保持标签的原有顺序。
+   * 仅作为路径出现、本身未被使用的父级显示为分组行，点击即折叠 / 展开。
+   */
+  private renderRailTagTree(el: HTMLElement, allTags: { tag: string; count: number }[]) {
+    interface TagNode {
+      path: string;
+      name: string;
+      /** 该路径本身作为标签被使用时的原始标签与未完成数，否则为 null（纯分组） */
+      tag: string | null;
+      count: number | null;
+      children: Map<string, TagNode>;
+    }
+    const root: TagNode = { path: "", name: "", tag: null, count: null, children: new Map() };
+    for (const { tag, count } of allTags) {
+      let node = root;
+      for (const seg of tag.split("/")) {
+        if (!seg) continue;
+        let child = node.children.get(seg);
+        if (!child) {
+          child = { path: node.path ? `${node.path}/${seg}` : seg, name: seg, tag: null, count: null, children: new Map() };
+          node.children.set(seg, child);
+        }
+        node = child;
+      }
+      // 「a/」「a//b」等写法与规范路径相同时，保留先出现（未完成数更多）的原始标签
+      if (node !== root && node.tag === null) {
+        node.tag = tag;
+        node.count = count;
+      }
+    }
+
+    const renderNode = (node: TagNode, depth: number) => {
+      const kids = [...node.children.values()];
+      const leaves = kids.filter((c) => !c.children.size);
+      const groups = kids.filter((c) => c.children.size);
+      for (const child of [...leaves, ...groups]) {
+        if (!child.children.size) {
+          this.renderRailTagItem(el, child.tag!, child.name, child.count || 0, depth, null);
+          continue;
+        }
+        const collapsed = this.collapsedTagGroups.has(child.path);
+        const onToggle = () => {
+          if (collapsed) this.collapsedTagGroups.delete(child.path);
+          else this.collapsedTagGroups.add(child.path);
+          this.render();
+        };
+        this.renderRailTagItem(el, child.tag, child.name, child.count || 0, depth, { collapsed, onToggle });
+        if (!collapsed) renderNode(child, depth + 1);
+      }
+    };
+    renderNode(root, 0);
   }
 
   /** 侧边栏中的一个清单条目：点击打开、右键菜单、拖拽排序及接收拖入的任务 */
