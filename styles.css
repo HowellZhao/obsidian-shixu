@@ -1314,6 +1314,16 @@
   line-height: 1.6;
   color: var(--sx-meta-ink);
 }
+.sx-day-done-item {
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.sx-day-done-item:hover,
+.sx-day-done-item.is-selected {
+  background: color-mix(in srgb, var(--sx-muted) 12%, transparent);
+}
 .sx-day-done-ic {
   display: inline-flex;
   flex: none;

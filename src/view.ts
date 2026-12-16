@@ -1759,6 +1759,12 @@ export class ShixuView extends ItemView {
           setIcon(item.createSpan("sx-day-done-ic"), "check");
           item.createSpan("sx-day-done-title").setText(r.task.title);
           item.createSpan("sx-day-done-list-name").setText(r.list.name);
+          if (r.task.id === this.selectedId) item.addClass("is-selected");
+          item.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            this.selectedId = r.task.id;
+            this.render();
+          });
         }
 
         prog.addClass("is-clickable");
