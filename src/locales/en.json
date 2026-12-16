@@ -80,6 +80,8 @@
     "statistics": "Statistics",
     "tags": "Tags",
     "tasks": "Tasks",
+    "tasksCompleted_one": "{{done}} out of {{count}} task completed ({{pct}}%)",
+    "tasksCompleted_other": "{{done}} out of {{count}} tasks completed ({{pct}}%)",
     "thisMonth": "This month",
     "thisWeek": "This week",
     "today": "Today",

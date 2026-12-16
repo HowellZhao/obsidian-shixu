@@ -80,6 +80,7 @@
     "statistics": "统计复盘",
     "tags": "标签",
     "tasks": "事项",
+    "tasksCompleted_other": "已完成 {{done}}/{{count}} 项事项（{{pct}}%）",
     "thisMonth": "本月",
     "thisWeek": "本周",
     "today": "今天",

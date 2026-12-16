@@ -1743,7 +1743,10 @@ export class ShixuView extends ItemView {
 
       if (i === 0 && totalCount > 0) {
         const pct = Math.round((doneCount / totalCount) * 100);
-        const prog = card.createDiv("sx-day-progress");
+        const prog = card.createDiv({
+          cls: "sx-day-progress",
+          attr: { title: tr("common.tasksCompleted", { done: doneCount, count: totalCount, pct }) },
+        });
         const bar = prog.createDiv("sx-day-progress-bar");
         bar.createDiv("sx-day-progress-fill").style.width = `${pct}%`;
         prog.createSpan("sx-day-progress-text").setText(`${doneCount}/${totalCount} (${pct}%)`);
