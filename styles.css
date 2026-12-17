@@ -3369,6 +3369,12 @@
   opacity: 1;
   color: #8c96aa;
 }
+/* 可点击的 #标签：悬停时文字变为主题色，提示可点击筛选 */
+.sx-root .sx-task .sx-task-tag:hover,
+.theme-dark .sx-root .sx-task .sx-task-tag:hover {
+  opacity: 1;
+  color: var(--sx-primary);
+}
 .sx-root .sx-task-line {
   padding-top: 9px;
   padding-bottom: 9px;
@@ -3454,6 +3460,13 @@
   font-weight: 400;
   color: #b4bcc8;
   opacity: 0.82;
+  /* 撑满任务行内容区高度，使 #标签的可点击区域上下贯通（视觉位置不变） */
+  align-self: stretch;
+}
+.sx-root .sx-task-meta > .sx-task-tag {
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
 }
 .sx-root .sx-meta-note-ic {
   display: inline-flex;
