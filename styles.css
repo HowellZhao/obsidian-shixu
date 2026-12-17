@@ -3136,11 +3136,6 @@
   box-shadow: none !important;
   transition: all 0.14s ease;
 }
-.modal .sx-addmodal button.sx-add-pill:hover,
-.sx-modal button.sx-add-pill:hover {
-  border-color: rgba(0, 0, 0, 0.22);
-  color: var(--sx-ink);
-}
 .modal .sx-addmodal button.sx-add-pill.is-on,
 .sx-modal button.sx-add-pill.is-on {
   background-color: rgba(0, 113, 227, 0.10) !important;
@@ -3585,7 +3580,9 @@
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 .modal .sx-modal button.sx-btn:hover,
-.sx-detail button.sx-btn:hover {
+.sx-detail button.sx-btn:hover,
+.modal .sx-addmodal button.sx-add-pill:not(.is-on):hover,
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon):not(.is-on):hover {
   background-color: #e8eaef !important;
   color: #111827 !important;
 }
@@ -3595,7 +3592,9 @@
   color: #cbd5e1 !important;
 }
 .theme-dark .modal .sx-modal button.sx-btn:hover,
-.theme-dark .sx-detail button.sx-btn:hover {
+.theme-dark .sx-detail button.sx-btn:hover,
+.theme-dark .modal .sx-addmodal button.sx-add-pill:not(.is-on):hover,
+.theme-dark .sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon):not(.is-on):hover {
   background-color: #323642 !important;
   color: #ffffff !important;
 }
@@ -3735,11 +3734,6 @@
   color: #6b7280 !important;
   font-size: 12px;
   padding: 5px 12px;
-}
-.modal .sx-addmodal button.sx-add-pill:hover,
-.sx-modal button.sx-add-pill:hover {
-  background-color: #e9ecf0 !important;
-  color: #111827 !important;
 }
 .modal .sx-addmodal button.sx-add-pill.is-on,
 .sx-modal button.sx-add-pill.is-on {
@@ -4978,8 +4972,15 @@
 .sx-add-field-col {
   display: flex;
   flex-direction: column;
+  /* 标签换行时：同一行内各输入框顶部对齐，标签底部紧贴输入框 */
+  justify-content: flex-end;
+  align-self: stretch;
   gap: 4px;
   min-width: 0;
+}
+/* 纵向标签列中输入框保持自身高度（.sx-add-field 的 flex: 1 只用于横向行） */
+.sx-add-field-col > .sx-add-field {
+  flex: 0 0 auto;
 }
 .sx-add-field-cap {
   font-size: 11px;
@@ -5562,4 +5563,93 @@
   font-weight: 600;
   line-height: 1.48;
   padding: 6px 4px 12px;
+}
+
+/* 新建事项弹窗 & 任务详情抽屉：统一的柔和光晕焦点指示（胶囊组 · 下拉框 · 日期/时间 · 文本输入） */
+.sx-addmodal,
+.sx-detail {
+  --sx-focus-ring: rgba(0, 113, 227, 0.38);
+  --sx-focus-glow: 0 0 0 1px rgba(0, 113, 227, 0.22), 0 0 10px 1px rgba(0, 113, 227, 0.28);
+  --sx-focus-glow-filled: 0 0 0 2px var(--background-primary, #ffffff), 0 0 0 3px rgba(0, 113, 227, 0.5), 0 0 12px 3px rgba(0, 113, 227, 0.3);
+}
+.theme-dark .sx-addmodal,
+.theme-dark .sx-detail {
+  --sx-focus-ring: rgba(96, 165, 250, 0.45);
+  --sx-focus-glow: 0 0 0 1px rgba(96, 165, 250, 0.25), 0 0 12px 1px rgba(96, 165, 250, 0.32);
+  --sx-focus-glow-filled: 0 0 0 2px var(--background-primary, #1e2028), 0 0 0 3px rgba(96, 165, 250, 0.6), 0 0 14px 3px rgba(96, 165, 250, 0.32);
+}
+.modal .sx-addmodal button.sx-add-pill:focus,
+.modal .sx-addmodal select.sx-add-field:focus,
+.modal .sx-addmodal input.sx-field-date:focus {
+  outline: none !important;
+  border-color: var(--sx-focus-ring) !important;
+  box-shadow: var(--sx-focus-glow) !important;
+}
+.sx-detail .sx-detail-pri-pills button.sx-pri-pill:not(.clickable-icon):focus,
+.sx-detail select.sx-field-repeat:focus,
+.sx-detail input.sx-field-date:focus,
+.sx-detail .sx-subtask input[type="text"]:focus,
+.sx-detail .sx-detail-listpill.sx-detail-list-picker:focus-within,
+.sx-detail .sx-sub-add-box:focus-within,
+.sx-detail .sx-detail-tags.sx-field-tag-box:focus-within,
+.sx-root .sx-detail textarea.sx-detail-title.sx-auto-ta:focus,
+.sx-detail textarea.sx-detail-note.sx-auto-ta:focus,
+.modal .sx-addmodal .sx-add-btns button:not(.clickable-icon):focus,
+.sx-detail .sx-detail-btns button:not(.clickable-icon):focus,
+.sx-detail .sx-detail-quick button.sx-btn-xs:not(.clickable-icon):focus,
+.sx-detail .sx-detail-head button:not(.clickable-icon):focus,
+.sx-detail .sx-subtask button:not(.clickable-icon):focus {
+  outline: none !important;
+  border-color: var(--sx-focus-ring) !important;
+  box-shadow: var(--sx-focus-glow) !important;
+}
+.sx-detail .sx-subtask button {
+  border-radius: 6px;
+}
+.sx-detail .sx-subtask input[type="text"] {
+  border-radius: 6px;
+  padding-inline: 6px;
+}
+
+/* 胶囊文字按加粗宽度预留空间：选中（加粗）与未选中宽度一致，切换时布局不抖动 */
+.sx-add-pill .sx-pill-label {
+  display: inline-grid;
+}
+.sx-add-pill .sx-pill-label::after {
+  content: attr(data-text);
+  content: attr(data-text) / "";
+  font-weight: 500; /* 与 .is-on 选中态字重一致 */
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+.modal .sx-addmodal .sx-add-btns button.sx-btn-primary:not(.clickable-icon):focus,
+.sx-detail .sx-detail-btns button.sx-btn-primary:not(.clickable-icon):focus {
+  box-shadow: var(--sx-focus-glow-filled) !important;
+}
+
+/* 深色主题下拉框：原生下拉列表使用深色配色，选项沿用下拉框的主题色文字 */
+.theme-dark .modal .sx-modal select,
+.theme-dark .sx-detail select {
+  color-scheme: dark;
+}
+.theme-dark .modal .sx-modal select option,
+.theme-dark .sx-detail select option {
+  background-color: var(--background-secondary, #1e2028);
+  color: inherit;
+}
+.theme-dark .modal .sx-modal select.sx-field-repeat option,
+.theme-dark .sx-detail select.sx-field-repeat option {
+  color: #a78bfa;
+}
+
+/* 标题行徽标（顺延 N 天 / 持续 N 天）：标签上下留出与徽标内边距相同的空间，徽标出现或消失时标题行高度不变，下方内容不跳动 */
+.sx-detail-date-head > .sx-detail-label,
+.sx-add-sec-head > .sx-add-sec-lbl {
+  padding-block: 1px;
+}
+.sx-detail-pri-head > .sx-detail-label {
+  padding-block: 3px;
 }

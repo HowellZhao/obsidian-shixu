@@ -2,6 +2,7 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
 import { addDays, diffDays, fmtDate, humanDate, humanRepeat, parseDate, parseDateOrToday, parseSmartInput, today } from "./dates";
 import { LIST_ICONS, PALETTE, TaskStore } from "./store";
+import { TagSuggest } from "./suggest";
 
 export function isImeEvent(ev: KeyboardEvent): boolean {
   return ev.isComposing || ev.key === "Process";
@@ -50,6 +51,108 @@ export function renderSmartPreview(container: HTMLElement, raw: string) {
   for (const c of chips) {
     container.createSpan("sx-smart-chip " + c.cls).setText(c.text);
   }
+}
+
+/** 将一组胶囊按钮变为单选组：方向键 / Home / End / 数字键切换选中项，仅选中项可通过 Tab 聚焦（roving tabindex） */
+export function initPillGroup(group: HTMLElement) {
+  group.setAttr("role", "radiogroup");
+  group.addEventListener("keydown", (ev) => {
+    const pills = Array.from(group.querySelectorAll<HTMLButtonElement>("button.sx-add-pill"));
+    const cur = pills.indexOf(ev.target as HTMLButtonElement);
+    if (cur < 0 || !pills.length) return;
+    let next: number;
+    switch (ev.key) {
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = (cur - 1 + pills.length) % pills.length;
+        break;
+      case "ArrowRight":
+      case "ArrowDown":
+        next = (cur + 1) % pills.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = pills.length - 1;
+        break;
+      default:
+        // 数字键：1-9 按从左到右的序号选中；0 选中默认项（目前默认项总是最后一个：「无日期」/「普通」）
+        if (/^[0-9]$/.test(ev.key)) {
+          const n = Number(ev.key);
+          next = n === 0 ? pills.length - 1 : n - 1;
+          if (next >= pills.length) return;
+          break;
+        }
+        return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    ev.preventDefault();
+    // 避免外层视图把方向键当作任务列表上下切换
+    ev.stopPropagation();
+    pills[next].click();
+    pills[next].focus();
+  });
+}
+
+/** 将一组操作按钮变为工具栏：方向键 / Home / End 只移动焦点（不触发按钮），整组只占一个 Tab 位（roving tabindex） */
+export function initToolbarGroup(group: HTMLElement, buttons: HTMLButtonElement[], tabStop = 0, onFocusIndex?: (index: number) => void) {
+  group.setAttr("role", "toolbar");
+  const setTabStop = (index: number) => buttons.forEach((b, i) => (b.tabIndex = i === index ? 0 : -1));
+  setTabStop(Math.min(Math.max(tabStop, 0), buttons.length - 1));
+  buttons.forEach((b, i) =>
+    b.addEventListener("focus", () => {
+      setTabStop(i);
+      onFocusIndex?.(i);
+    })
+  );
+  group.addEventListener("keydown", (ev) => {
+    const cur = buttons.indexOf(ev.target as HTMLButtonElement);
+    if (cur < 0 || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    let next: number;
+    switch (ev.key) {
+      case "ArrowLeft":
+      case "ArrowUp":
+        next = (cur - 1 + buttons.length) % buttons.length;
+        break;
+      case "ArrowRight":
+      case "ArrowDown":
+        next = (cur + 1) % buttons.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = buttons.length - 1;
+        break;
+      default:
+        return;
+    }
+    ev.preventDefault();
+    // 避免外层视图把方向键当作任务列表上下切换
+    ev.stopPropagation();
+    buttons[next].focus();
+  });
+}
+
+/** 胶囊文字：附带不可见的加粗副本（见 .sx-pill-label::after），按加粗宽度预留空间，切换选中时不抖动 */
+export function createPillLabel(pill: HTMLElement, text: string) {
+  const label = pill.createSpan("sx-pill-label");
+  label.setText(text);
+  label.setAttr("data-text", text);
+  return label;
+}
+
+/** 同步胶囊组选中状态（样式 + ARIA + tabindex）；无选中项时首个胶囊可聚焦 */
+export function syncPillGroup(pills: HTMLButtonElement[], isOn: (i: number) => boolean) {
+  const states = pills.map((_, i) => isOn(i));
+  const tabIdx = Math.max(0, states.indexOf(true));
+  pills.forEach((el, i) => {
+    el.setAttr("role", "radio");
+    el.toggleClass("is-on", states[i]);
+    el.setAttr("aria-checked", states[i] ? "true" : "false");
+    el.tabIndex = i === tabIdx ? 0 : -1;
+  });
 }
 
 export class TextPromptModal extends Modal {
@@ -236,6 +339,7 @@ export class ListAppearanceModal extends Modal {
 
 /** 仿时光序旗舰级「新建事项」弹窗：自动伸缩备注框 + 柔和浅色属性区分 + 起止多天日期 + 四象限 + 创建并完成 */
 export class AddTaskModal extends Modal {
+  private tagSuggest: TagSuggest | null = null;
   constructor(
     app: App,
     private store: TaskStore,
@@ -294,6 +398,7 @@ export class AddTaskModal extends Modal {
     const spanBadge = dateHead.createSpan("sx-add-span-badge sx-hidden");
 
     const quickDates = dateSection.createDiv("sx-add-pills");
+    initPillGroup(quickDates);
     const datePresets = [
       { label: "今天", val: nowStr },
       { label: "明天", val: tmrStr },
@@ -317,7 +422,10 @@ export class AddTaskModal extends Modal {
     const timeInput = timeCol.createEl("input", { cls: "sx-add-field sx-field-date", type: "time", value: this.opts.timeStr || "" });
 
     const syncDateUi = () => {
-      for (const p of presetBtns) p.el.toggleClass("is-on", !curStartDate && p.val === curDate);
+      syncPillGroup(
+        presetBtns.map((p) => p.el),
+        (i) => !curStartDate && presetBtns[i].val === curDate
+      );
       if (curStartDate && curDate && curStartDate < curDate) {
         const days = diffDays(curStartDate, curDate) + 1;
         spanBadge.setText(`持续 ${days} 天`);
@@ -328,7 +436,8 @@ export class AddTaskModal extends Modal {
     };
 
     for (const p of datePresets) {
-      const b = quickDates.createEl("button", { cls: "sx-add-pill", text: p.label });
+      const b = quickDates.createEl("button", { cls: "sx-add-pill" });
+      createPillLabel(b, p.label);
       b.addEventListener("click", () => {
         curDate = p.val;
         dueInput.value = curDate;
@@ -361,6 +470,7 @@ export class AddTaskModal extends Modal {
     const priSection = this.contentEl.createDiv("sx-add-sec");
     priSection.createDiv("sx-add-sec-lbl").setText("优先级");
     const priPills = priSection.createDiv("sx-add-pills");
+    initPillGroup(priPills);
     const priOpts = [
       { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
       { label: "重要", imp: true, urg: false, cls: "is-q2" },
@@ -369,12 +479,15 @@ export class AddTaskModal extends Modal {
     ];
     const priBtns: { imp: boolean; urg: boolean; el: HTMLButtonElement }[] = [];
     const syncPri = () => {
-      for (const x of priBtns) x.el.toggleClass("is-on", x.imp === important && x.urg === urgent);
+      syncPillGroup(
+        priBtns.map((x) => x.el),
+        (i) => priBtns[i].imp === important && priBtns[i].urg === urgent
+      );
     };
     for (const o of priOpts) {
       const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` });
       b.createSpan("sx-pri-dot");
-      b.createSpan().setText(o.label);
+      createPillLabel(b, o.label);
       b.addEventListener("click", () => {
         important = o.imp;
         urgent = o.urg;
@@ -418,8 +531,12 @@ export class AddTaskModal extends Modal {
       placeholder: "#标签",
       value: this.opts.defaultTag ? `#${this.opts.defaultTag}` : "",
     });
+    const tagSuggest = new TagSuggest(this.app, tagInp, this.store, { multi: true });
+    this.tagSuggest = tagSuggest;
 
+    let submitting = false;
     const submit = async (markDone = false) => {
+      if (submitting) return;
       const v = input.value.trim();
       if (!v) {
         input.focus();
@@ -440,6 +557,7 @@ export class AddTaskModal extends Modal {
       const finalDue = dueInput.value || (markDone ? today() : null);
       const finalStart = startInput.value || null;
 
+      submitting = true;
       await this.store.addTask(listName, v, undefined, {
         startDate: finalStart,
         due: finalDue,
@@ -457,20 +575,22 @@ export class AddTaskModal extends Modal {
       this.opts.onDone?.(listName);
     };
 
+    // 键盘提交：单行输入框中按 Enter，或弹窗内任意位置按 Ctrl/Cmd+Enter；Ctrl/Cmd+Shift+Enter 创建并完成
+    this.modalEl.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" || isImeEvent(ev)) return;
+      const withMod = ev.ctrlKey || ev.metaKey;
+      if (!withMod && ev.target === tagInp && tagSuggest.consumes(ev)) return;
+      const inSingleLine = ev.target instanceof HTMLInputElement && !ev.shiftKey && !ev.altKey;
+      if (!withMod && !inSingleLine) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      void submit(withMod && ev.shiftKey && !ev.altKey);
+    });
     input.addEventListener("keydown", (ev) => {
       if (isImeEvent(ev)) return;
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        void submit(false);
-      } else if (ev.key === "Escape") {
+      if (ev.key === "Escape") {
         ev.preventDefault();
         this.close();
-      }
-    });
-    noteArea.addEventListener("keydown", (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
-        ev.preventDefault();
-        void submit(false);
       }
     });
 
@@ -483,6 +603,8 @@ export class AddTaskModal extends Modal {
   }
 
   onClose() {
+    this.tagSuggest?.close();
+    this.tagSuggest = null;
     this.contentEl.empty();
   }
 }

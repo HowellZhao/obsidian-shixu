@@ -1,9 +1,11 @@
 // 主视图 v3.0：极简专注架构 · 侧边栏可拖拽清单 + 列表/看板双模式 + 绿色热力月历滚动流 + 单列一周 + 多日层叠一天 + 小时时间轴日程 + 悬浮详情抽屉
-import { ItemView, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
+import { ItemView, Scope, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
-import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, isImeEvent, renderSmartPreview } from "./modals";
+import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, createPillLabel, initPillGroup, initToolbarGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
+import { isValidTag } from "./tags";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
+import { TagSuggest } from "./suggest";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
 
@@ -138,6 +140,7 @@ export class ShixuView extends ItemView {
   private selectedId: string | null = null;
   private focusList: string | null = null;
   private focusSubtaskInput = false;
+  private detailQuickIndex = 0;
   private expanded = new Set<string>();
   private expandedDoneSubs = new Set<string>();
   private collapsedGroups = new Set<string>();
@@ -176,12 +179,27 @@ export class ShixuView extends ItemView {
   private memoRenderToken = 0;
   private pendingMemoFlush: (() => Promise<void>) | null = null;
 
+  /** 当前详情抽屉的「保存并关闭」（markDone：同时标记完成） */
+  private detailSaveAndClose: ((markDone: boolean) => void) | null = null;
+
   private keyHandler = (ev: KeyboardEvent) => this.onGlobalKey(ev);
 
   constructor(leaf: WorkspaceLeaf, store: TaskStore, saveSettings: () => Promise<void>) {
     super(leaf);
     this.store = store;
     this.saveSettings = saveSettings;
+    // Ctrl/Cmd+Enter 是 Obsidian 的默认快捷键（在新标签页打开链接），全局按键表会先于元素监听器处理并拦截它；
+    // 在视图自己的 Scope 里注册，使焦点在详情抽屉内时由抽屉保存并关闭
+    this.scope = new Scope(this.app.scope);
+    const onModEnter = (ev: KeyboardEvent) => {
+      if (isImeEvent(ev) || !this.detailSaveAndClose) return;
+      const detail = this.contentEl.querySelector(".sx-detail");
+      if (!detail || !detail.contains(document.activeElement)) return;
+      this.detailSaveAndClose(ev.shiftKey);
+      return false;
+    };
+    this.scope.register(["Mod"], "Enter", onModEnter);
+    this.scope.register(["Mod", "Shift"], "Enter", onModEnter);
   }
 
   getViewType() {
@@ -287,6 +305,8 @@ export class ShixuView extends ItemView {
     }
 
     if (ev.key === "Escape") {
+      // 标签候选列表打开时，Escape 只关闭列表
+      if (ev.defaultPrevented || target?.classList.contains("is-suggesting")) return;
       if (inInput) {
         target.blur();
       } else if (this.expandedQuad) {
@@ -348,7 +368,7 @@ export class ShixuView extends ItemView {
       return;
     }
 
-    if (ev.key === " " && this.selectedId) {
+    if (ev.key === " " && this.selectedId && target?.tagName !== "BUTTON") {
       ev.preventDefault();
       void this.store.toggle(this.selectedId);
     }
@@ -424,7 +444,15 @@ export class ShixuView extends ItemView {
 
   // ---------- 滚动位置保存与恢复 ----------
 
-  private captureScroll(): { boardLeft: number; boardTop: number; cols: Map<string, number>; detailTop: number; memoListTop: number } {
+  private captureScroll(): {
+    boardLeft: number;
+    boardTop: number;
+    cols: Map<string, number>;
+    detailTop: number;
+    detailTaskId: string | null;
+    detailBodyTop: number;
+    memoListTop: number;
+  } {
     const board = this.contentEl.querySelector<HTMLElement>(".sx-board");
     const cols = new Map<string, number>();
     this.contentEl.querySelectorAll<HTMLElement>("[data-scroll-key]").forEach((el) => {
@@ -432,12 +460,15 @@ export class ShixuView extends ItemView {
       if (k) cols.set(k, el.scrollTop);
     });
     const detail = this.contentEl.querySelector<HTMLElement>(".sx-detail");
+    const detailBody = detail?.querySelector<HTMLElement>(".sx-detail-body");
     const memoList = this.contentEl.querySelector<HTMLElement>(".sx-memo-list");
     return {
       boardLeft: board?.scrollLeft || 0,
       boardTop: board?.scrollTop || 0,
       cols,
       detailTop: detail?.scrollTop || 0,
+      detailTaskId: detail?.dataset.taskId ?? null,
+      detailBodyTop: detailBody?.scrollTop || 0,
       memoListTop: memoList?.scrollTop || 0,
     };
   }
@@ -454,6 +485,15 @@ export class ShixuView extends ItemView {
     });
     const detail = this.contentEl.querySelector<HTMLElement>(".sx-detail");
     if (detail) detail.scrollTop = snap.detailTop;
+    // 详情抽屉重绘（如添加标签）后保持滚动位置；切换到其他任务时从顶部开始
+    const detailBody = detail?.querySelector<HTMLElement>(".sx-detail-body");
+    if (detail && detailBody && snap.detailTaskId !== null && detail.dataset.taskId === snap.detailTaskId) {
+      detailBody.scrollTop = snap.detailBodyTop;
+      // 标题/备注输入框在下一帧才按内容伸缩高度，届时再恢复一次，避免内容高度不足导致位置被截断
+      window.requestAnimationFrame(() => {
+        if (detailBody.isConnected) detailBody.scrollTop = snap.detailBodyTop;
+      });
+    }
     const memoList = this.contentEl.querySelector<HTMLElement>(".sx-memo-list");
     if (memoList) memoList.scrollTop = snap.memoListTop;
   }
@@ -462,6 +502,7 @@ export class ShixuView extends ItemView {
 
   private render() {
     const scrollSnap = this.captureScroll();
+    const focusSnap = this.captureDetailFocus();
     const root = this.contentEl;
     root.empty();
     root.classList.add("sx-root");
@@ -508,6 +549,7 @@ export class ShixuView extends ItemView {
           });
         });
         const detailEl = body.createDiv("sx-detail");
+        detailEl.dataset.taskId = hit.task.id;
         this.bindDrawerSwipeClose(detailEl, "right", () => {
           void this.flushPendingEdits().then(() => {
             this.selectedId = null;
@@ -559,6 +601,48 @@ export class ShixuView extends ItemView {
       this.focusSubtaskInput = false;
       const subInput = body.querySelector<HTMLInputElement>(".sx-detail .sx-sub-add");
       if (subInput) subInput.focus();
+    }
+
+    this.restoreDetailFocus(focusSnap);
+  }
+
+  // ---------- 详情抽屉焦点保存与恢复（抽屉随数据更新整体重绘，重绘后焦点回到同一控件） ----------
+
+  private captureDetailFocus(): { taskId: string; key: string; group: string | null; selStart: number | null; selEnd: number | null } | null {
+    const detail = this.contentEl.querySelector<HTMLElement>(".sx-detail");
+    const active = document.activeElement;
+    if (!detail?.dataset.taskId || !(active instanceof HTMLElement) || !detail.contains(active)) return null;
+    const key = active.dataset.focusKey;
+    if (!key) return null;
+    let selStart: number | null = null;
+    let selEnd: number | null = null;
+    if (active instanceof HTMLTextAreaElement || (active instanceof HTMLInputElement && active.type === "text")) {
+      selStart = active.selectionStart;
+      selEnd = active.selectionEnd;
+    }
+    return { taskId: detail.dataset.taskId, key, group: active.dataset.focusGroup ?? null, selStart, selEnd };
+  }
+
+  private restoreDetailFocus(snap: ReturnType<ShixuView["captureDetailFocus"]>) {
+    if (!snap) return;
+    const detail = this.contentEl.querySelector<HTMLElement>(".sx-detail");
+    if (!detail || detail.dataset.taskId !== snap.taskId) return;
+    // 焦点已由其他逻辑放到抽屉内（如新增子任务后的输入框）时不覆盖
+    if (document.activeElement instanceof HTMLElement && detail.contains(document.activeElement)) return;
+    let target = detail.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(snap.key)}"]`);
+    if (!target && snap.group) {
+      // 原控件已消失（如「清除」）：回到同组当前 Tab 位
+      const sel = `[data-focus-group="${CSS.escape(snap.group)}"]`;
+      target = detail.querySelector<HTMLElement>(`${sel}[tabindex="0"]`) ?? detail.querySelector<HTMLElement>(sel);
+    }
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (snap.selStart !== null && (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) {
+      try {
+        target.setSelectionRange(snap.selStart, snap.selEnd ?? snap.selStart);
+      } catch {
+        // 非文本输入框不支持设置光标位置
+      }
     }
   }
 
@@ -3016,7 +3100,7 @@ export class ShixuView extends ItemView {
 
   private buildDetail(el: HTMLElement, list: ListInfo, t: TaskNode) {
     const head = el.createDiv("sx-detail-head");
-    const backBtn = head.createEl("button", { cls: "sx-mobile-back-btn", text: "‹ 返回" });
+    const backBtn = head.createEl("button", { cls: "sx-mobile-back-btn", text: "‹ 返回", attr: { "data-focus-key": "back" } });
     backBtn.addEventListener("click", () => {
       void this.flushPendingEdits().then(() => {
         this.selectedId = null;
@@ -3030,7 +3114,7 @@ export class ShixuView extends ItemView {
     listPill.title = "点击切换所属清单";
     const ic = listPill.createSpan(`sx-list-ic sx-list-ic-sm c-${listColor}`);
     setIcon(ic, this.store.iconOf(list.name));
-    const ls = listPill.createEl("select", { cls: "sx-detail-list-select", title: "切换所属清单" });
+    const ls = listPill.createEl("select", { cls: "sx-detail-list-select", title: "切换所属清单", attr: { "data-focus-key": "list" } });
     for (const l of this.store.lists) {
       const opt = ls.createEl("option", { text: l.name });
       opt.value = l.name;
@@ -3051,7 +3135,7 @@ export class ShixuView extends ItemView {
     const listChev = listPill.createSpan("sx-detail-list-chev");
     setIcon(listChev, "chevron-down");
 
-    const close = head.createEl("button", { cls: "sx-icon-btn", title: "关闭" });
+    const close = head.createEl("button", { cls: "sx-icon-btn", title: "关闭", attr: { "data-focus-key": "close" } });
     setIcon(close, "x");
     close.addEventListener("click", () => {
       this.selectedId = null;
@@ -3059,7 +3143,7 @@ export class ShixuView extends ItemView {
     });
 
     const body = el.createDiv("sx-detail-body");
-    const title = body.createEl("textarea", { cls: "sx-detail-title sx-auto-ta", placeholder: "输入任务名称" });
+    const title = body.createEl("textarea", { cls: "sx-detail-title sx-auto-ta", placeholder: "输入任务名称", attr: { "data-focus-key": "title" } });
     title.rows = 1;
     title.value = t.title;
     const resizeTitle = () => autoSizeTextarea(title, 36, 220);
@@ -3093,7 +3177,7 @@ export class ShixuView extends ItemView {
 
     // 备注区（自动随文字内容调节高度）
     body.createDiv("sx-detail-label").setText("备注");
-    const note = body.createEl("textarea", { cls: "sx-detail-note sx-auto-ta", placeholder: "输入备注" });
+    const note = body.createEl("textarea", { cls: "sx-detail-note sx-auto-ta", placeholder: "输入备注", attr: { "data-focus-key": "note" } });
     note.rows = 1;
     note.value = t.note.join("\n");
     window.requestAnimationFrame(() => autoSizeTextarea(note, 38, 320));
@@ -3111,7 +3195,12 @@ export class ShixuView extends ItemView {
         await this.store.update(t.id, { note: nextNote }, emit);
       }
     };
-    this.pendingDetailFlush = () => flushNote(false);
+    // 日期/时间输入框在编辑中只记下改动，离开输入框（或关闭抽屉、Ctrl+Enter）时才保存，见 saveOnLeave
+    const pendingFieldSaves: (() => void)[] = [];
+    this.pendingDetailFlush = async () => {
+      for (const save of pendingFieldSaves) save();
+      await flushNote(false);
+    };
     note.addEventListener("input", () => {
       autoSizeTextarea(note, 38, 320);
       noteDirty = true;
@@ -3131,15 +3220,15 @@ export class ShixuView extends ItemView {
 
     const renderDetailSub = (c: TaskNode) => {
       const r = body.createDiv("sx-subtask" + (c.status !== " " ? " is-done" : ""));
-      const cb = r.createEl("input", { type: "checkbox" });
+      const cb = r.createEl("input", { type: "checkbox", attr: { "data-focus-key": `sub-done:${c.id}` } });
       cb.checked = c.status !== " ";
       cb.addEventListener("change", () => void this.store.toggle(c.id));
-      const ti = r.createEl("input", { type: "text", value: c.title });
+      const ti = r.createEl("input", { type: "text", value: c.title, attr: { "data-focus-key": `sub-title:${c.id}` } });
       ti.addEventListener("change", () => {
         if (ti.value.trim()) void this.store.update(c.id, { title: ti.value.trim() });
         else ti.value = c.title;
       });
-      const del = r.createEl("button", { text: "×" });
+      const del = r.createEl("button", { text: "×", attr: { "data-focus-key": `sub-del:${c.id}` } });
       del.addEventListener("click", () => void this.store.remove(c.id));
     };
     const openDetailSubs = t.children.filter((c) => c.status === " ");
@@ -3163,7 +3252,7 @@ export class ShixuView extends ItemView {
 
     const addSubBox = body.createDiv("sx-quickadd-box sx-sub-add-box");
     setIcon(addSubBox.createSpan("sx-quickadd-ic"), "plus");
-    const addSub = addSubBox.createEl("input", { cls: "sx-sub-add", type: "text", placeholder: "" });
+    const addSub = addSubBox.createEl("input", { cls: "sx-sub-add", type: "text", placeholder: "", attr: { "data-focus-key": "sub-add" } });
     addSub.addEventListener("keydown", (ev) => {
       void (async () => {
       if (isImeEvent(ev)) return;
@@ -3188,27 +3277,57 @@ export class ShixuView extends ItemView {
     const spanRow = schedCard.createDiv("sx-detail-row sx-detail-pair");
     const startWrap = spanRow.createDiv("sx-add-field-col");
     startWrap.createSpan("sx-add-field-cap").setText("开始日期（多天可选）");
-    const startInp = startWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.startDate || "", title: "开始日期（多天任务可选）" });
-    startInp.addEventListener("change", () => {
+    const startInp = startWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.startDate || "", title: "开始日期（多天任务可选）", attr: { "data-focus-key": "start" } });
+    /**
+     * 日期/时间输入框：键盘逐段输入时每段都会触发 change，若立即保存，抽屉会在输入中途重绘，
+     * 打断输入并存下不完整的日期（如 0002 年）。因此获得焦点时只记下改动，离开输入框时再保存；
+     * 未获得焦点时的改动（如程序或触屏选择器）仍立即保存。
+     */
+    const saveOnLeave = (inp: HTMLInputElement, save: () => void) => {
+      let dirty = false;
+      // 自行跟踪焦点：逐段输入时 Chromium 在 change 事件中会把 document.activeElement 报为 body
+      let focused = false;
+      const flush = () => {
+        if (!dirty) return;
+        dirty = false;
+        save();
+      };
+      inp.addEventListener("focus", () => (focused = true));
+      inp.addEventListener("blur", () => {
+        focused = false;
+        flush();
+      });
+      inp.addEventListener("change", () => {
+        if (focused) dirty = true;
+        else save();
+      });
+      pendingFieldSaves.push(flush);
+    };
+    saveOnLeave(startInp, () => {
       const nextStart = startInp.value || null;
+      if (nextStart === (t.startDate || null)) return;
       const patch: Partial<TaskNode> = { startDate: nextStart };
       if (nextStart && !t.due) patch.due = nextStart;
       void this.store.update(t.id, patch);
     });
     const dueWrap = spanRow.createDiv("sx-add-field-col");
     dueWrap.createSpan("sx-add-field-cap").setText("截止日期");
-    const due = dueWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.due || "", title: "截止日期" });
-    due.addEventListener("change", () => void this.store.update(t.id, { due: due.value || null }));
+    const due = dueWrap.createEl("input", { cls: "sx-field-date", type: "date", value: t.due || "", title: "截止日期", attr: { "data-focus-key": "due" } });
+    saveOnLeave(due, () => {
+      if ((due.value || null) !== (t.due || null)) void this.store.update(t.id, { due: due.value || null });
+    });
 
     const metaRow = schedCard.createDiv("sx-detail-row sx-detail-pair");
     const timeWrap = metaRow.createDiv("sx-add-field-col");
     timeWrap.createSpan("sx-add-field-cap").setText("时间");
-    const time = timeWrap.createEl("input", { cls: "sx-field-date", type: "time", value: t.time || "", title: "具体时间（可选）" });
-    time.addEventListener("change", () => void this.store.update(t.id, { time: time.value || null }));
+    const time = timeWrap.createEl("input", { cls: "sx-field-date", type: "time", value: t.time || "", title: "具体时间（可选）", attr: { "data-focus-key": "time" } });
+    saveOnLeave(time, () => {
+      if ((time.value || null) !== (t.time || null)) void this.store.update(t.id, { time: time.value || null });
+    });
 
     const repWrap = metaRow.createDiv("sx-add-field-col");
     repWrap.createSpan("sx-add-field-cap").setText("重复");
-    const rep = repWrap.createEl("select", { cls: "sx-field-repeat" });
+    const rep = repWrap.createEl("select", { cls: "sx-field-repeat", attr: { "data-focus-key": "repeat" } });
     const options = ["", "every day", "every weekday", "every week", "every month", "every year"];
     for (const o of options) {
       const opt = rep.createEl("option", { text: o ? humanRepeat(o) : "不重复" });
@@ -3224,39 +3343,49 @@ export class ShixuView extends ItemView {
     if (t.status === " ") {
       const base = parseDateOrToday(today());
       const quickRow = schedCard.createDiv("sx-detail-row sx-detail-quick");
-      const q = (label: string, dateStr: string | null) =>
-        quickRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: label }).addEventListener("click", () => {
+      const quickBtns: HTMLButtonElement[] = [];
+      const q = (label: string, dateStr: string | null) => {
+        const btn = quickRow.createEl("button", { cls: "sx-btn sx-btn-xs", text: label, attr: { "data-focus-key": `quick:${label}`, "data-focus-group": "quick" } });
+        btn.addEventListener("click", () => {
           if (dateStr === null) void this.store.update(t.id, { due: null, startDate: null });
           else void this.store.postpone(t.id, dateStr);
         });
+        quickBtns.push(btn);
+      };
       q("今天", today());
       q("明天", fmtDate(addDays(base, 1)));
       q("周末", fmtDate(addDays(base, (6 - base.getDay() + 7) % 7 || 6)));
       q("下周", fmtDate(addDays(base, 7)));
       q("下月", fmtDate(new Date(base.getFullYear(), base.getMonth() + 1, Math.min(base.getDate(), new Date(base.getFullYear(), base.getMonth() + 2, 0).getDate()))));
       if (t.due || t.startDate) q("清除", null);
+      initToolbarGroup(quickRow, quickBtns, this.detailQuickIndex, (i) => (this.detailQuickIndex = i));
     }
 
     // 优先级：与「新建事项」弹窗统一的四象限彩色胶囊
-    const priHead = body.createDiv("sx-detail-date-head");
+    const priHead = body.createDiv("sx-detail-date-head sx-detail-pri-head");
     priHead.createSpan("sx-detail-label").setText("优先级");
     if (t.postponed > 0) priHead.createSpan("sx-detail-od-badge").setText(`顺延 ${t.postponed} 天`);
     const priPills = body.createDiv("sx-detail-pri-pills");
+    initPillGroup(priPills);
     const priOpts = [
       { label: "重要且紧急", imp: true, urg: true, cls: "is-q1" },
       { label: "重要", imp: true, urg: false, cls: "is-q2" },
       { label: "紧急", imp: false, urg: true, cls: "is-q3" },
       { label: "普通", imp: false, urg: false, cls: "is-q4" },
     ];
+    const priBtns: HTMLButtonElement[] = [];
     for (const o of priOpts) {
       const active = t.important === o.imp && t.urgent === o.urg;
-      const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}` + (active ? " is-on" : "") });
+      const b = priPills.createEl("button", { cls: `sx-add-pill sx-pri-pill ${o.cls}`, attr: { "data-focus-key": `pri:${o.label}`, "data-focus-group": "pri" } });
       b.createSpan("sx-pri-dot");
-      b.createSpan().setText(o.label);
+      createPillLabel(b, o.label);
       b.addEventListener("click", () => {
-        if (!active) void this.store.update(t.id, { important: o.imp, urgent: o.urg });
+        if (active) return;
+        void this.store.update(t.id, { important: o.imp, urgent: o.urg });
       });
+      priBtns.push(b);
     }
+    syncPillGroup(priBtns, (i) => t.important === priOpts[i].imp && t.urgent === priOpts[i].urg);
 
     // 标签区（柔和浅青底）
     body.createDiv("sx-detail-label").setText("标签");
@@ -3270,23 +3399,88 @@ export class ShixuView extends ItemView {
         void this.store.update(t.id, { tags: (t.tags || []).filter((x) => x !== tg) });
       });
     }
-    const tagInput = tagRow.createEl("input", { cls: "sx-tag-input", type: "text", placeholder: "+ 标签" });
+    const tagInput = tagRow.createEl("input", { cls: "sx-tag-input", type: "text", placeholder: "+ 标签", attr: { "data-focus-key": "tag-input" } });
+    const addTag = (raw: string) => {
+      const clean = raw.trim().replace(/^#+/, "").replace(/\s+/g, "");
+      if (clean && !isValidTag(clean)) {
+        new Notice("标签不能为纯数字，也不能包含标点符号（如 , . : ; ! ? # 等）");
+        return;
+      }
+      if (clean && !(t.tags || []).includes(clean)) {
+        void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
+      }
+    };
+    const tagSuggest = new TagSuggest(this.app, tagInput, this.store, {
+      multi: false,
+      exclude: () => t.tags || [],
+      onPick: addTag,
+    });
     tagInput.addEventListener("keydown", (ev) => {
       if (isImeEvent(ev)) return;
+      const plainEnter = ev.key === "Enter" && !ev.ctrlKey && !ev.metaKey;
+      // 候选列表打开时 Enter / Escape 交给列表处理，不再添加标签
+      if ((plainEnter || ev.key === "Escape") && tagSuggest.consumes(ev)) return;
       if (ev.key === "Enter") {
-        const clean = tagInput.value.trim().replace(/^#+/, "").replace(/\s+/g, "");
-        if (clean && !(t.tags || []).includes(clean)) {
-          void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
-        }
+        addTag(tagInput.value);
         tagInput.value = "";
       }
     });
 
+    // 键盘保存并关闭：单行输入框（及标题）中按 Enter 提交该字段并关闭抽屉；
+    // 任意位置 Ctrl/Cmd+Enter 保存并关闭，Ctrl/Cmd+Shift+Enter 保存、完成并关闭
+    const saveAndClose = (markDone: boolean) => {
+      const active = document.activeElement;
+      // 先让当前输入框失焦，触发其 change/blur 保存
+      if (active instanceof HTMLElement && el.contains(active) && active.matches("input, textarea")) active.blur();
+      void this.flushPendingEdits().then(async () => {
+        if (markDone && t.status === " ") await this.store.toggle(t.id);
+        if (this.selectedId === t.id) {
+          this.selectedId = null;
+          this.render();
+        }
+      });
+    };
+    this.detailSaveAndClose = saveAndClose;
+    // 标签候选列表打开时，按键由列表自己的 Scope 处理：同样让 Ctrl/Cmd(+Shift)+Enter 保存并关闭
+    const onSuggestModEnter = (ev: KeyboardEvent) => {
+      if (isImeEvent(ev)) return;
+      tagSuggest.close();
+      saveAndClose(ev.shiftKey);
+      return false;
+    };
+    tagSuggest.scope.register(["Mod"], "Enter", onSuggestModEnter);
+    tagSuggest.scope.register(["Mod", "Shift"], "Enter", onSuggestModEnter);
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" || isImeEvent(ev) || ev.altKey) return;
+      const target = ev.target as HTMLElement;
+      if (!(ev.ctrlKey || ev.metaKey)) {
+        if (ev.shiftKey) return;
+        const isTitle = target === title;
+        if (!isTitle) {
+          if (!(target instanceof HTMLInputElement)) return;
+          if (!["text", "date", "time"].includes(target.type)) return;
+          if (target.matches(".sx-sub-add, .sx-tag-input")) return;
+        }
+        ev.preventDefault();
+        saveAndClose(false);
+        return;
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+      saveAndClose(ev.shiftKey);
+    });
+
     const btns = el.createDiv("sx-detail-btns");
-    btns.createEl("button", { cls: "sx-btn-primary", text: t.status === " " ? "完成" : "重新打开" }).addEventListener("click", () => void this.store.toggle(t.id));
-    if (t.status === " ") btns.createEl("button", { cls: "sx-btn", text: "失败" }).addEventListener("click", () => void this.store.toggle(t.id, true));
-    btns.createEl("button", { cls: "sx-btn", text: "打开文件" }).addEventListener("click", () => this.openFile(list.path));
-    btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: "删除" }).addEventListener("click", () => {
+    const doneBtn = btns.createEl("button", { cls: "sx-btn-primary", text: t.status === " " ? "完成" : "重新打开", attr: { "data-focus-key": "btn:done", "data-focus-group": "bottom" } });
+    doneBtn.addEventListener("click", () => void this.store.toggle(t.id));
+    if (t.status === " ") {
+      const failBtn = btns.createEl("button", { cls: "sx-btn", text: "失败", attr: { "data-focus-key": "btn:fail", "data-focus-group": "bottom" } });
+      failBtn.addEventListener("click", () => void this.store.toggle(t.id, true));
+    }
+    const openBtn = btns.createEl("button", { cls: "sx-btn", text: "打开文件", attr: { "data-focus-key": "btn:open", "data-focus-group": "bottom" } });
+    openBtn.addEventListener("click", () => this.openFile(list.path));
+    const delBtn = btns.createEl("button", { cls: "sx-btn sx-btn-danger", text: "删除", attr: { "data-focus-key": "btn:delete", "data-focus-group": "bottom" } });
+    delBtn.addEventListener("click", () => {
       void (async () => {
       await this.store.remove(t.id);
       this.selectedId = null;
