@@ -3,6 +3,7 @@ import { ItemView, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normal
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, createPillLabel, initPillGroup, initToolbarGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
+import { isValidTag } from "./tags";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 import { TagSuggest } from "./suggest";
 
@@ -3386,6 +3387,10 @@ export class ShixuView extends ItemView {
     const tagInput = tagRow.createEl("input", { cls: "sx-tag-input", type: "text", placeholder: "+ 标签", attr: { "data-focus-key": "tag-input" } });
     const addTag = (raw: string) => {
       const clean = raw.trim().replace(/^#+/, "").replace(/\s+/g, "");
+      if (clean && !isValidTag(clean)) {
+        new Notice("标签不能为纯数字，也不能包含标点符号（如 , . : ; ! ? # 等）");
+        return;
+      }
       if (clean && !(t.tags || []).includes(clean)) {
         void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
       }
