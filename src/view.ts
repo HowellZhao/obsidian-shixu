@@ -1,5 +1,5 @@
 // 主视图 v3.0：极简专注架构 · 侧边栏可拖拽清单 + 列表/看板双模式 + 绿色热力月历滚动流 + 单列一周 + 多日层叠一天 + 小时时间轴日程 + 悬浮详情抽屉
-import { ItemView, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
+import { ItemView, Scope, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, createPillLabel, initPillGroup, initToolbarGroup, isImeEvent, renderSmartPreview, syncPillGroup } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
@@ -179,12 +179,27 @@ export class ShixuView extends ItemView {
   private memoRenderToken = 0;
   private pendingMemoFlush: (() => Promise<void>) | null = null;
 
+  /** 当前详情抽屉的「保存并关闭」（markDone：同时标记完成） */
+  private detailSaveAndClose: ((markDone: boolean) => void) | null = null;
+
   private keyHandler = (ev: KeyboardEvent) => this.onGlobalKey(ev);
 
   constructor(leaf: WorkspaceLeaf, store: TaskStore, saveSettings: () => Promise<void>) {
     super(leaf);
     this.store = store;
     this.saveSettings = saveSettings;
+    // Ctrl/Cmd+Enter 是 Obsidian 的默认快捷键（在新标签页打开链接），全局按键表会先于元素监听器处理并拦截它；
+    // 在视图自己的 Scope 里注册，使焦点在详情抽屉内时由抽屉保存并关闭
+    this.scope = new Scope(this.app.scope);
+    const onModEnter = (ev: KeyboardEvent) => {
+      if (isImeEvent(ev) || !this.detailSaveAndClose) return;
+      const detail = this.contentEl.querySelector(".sx-detail");
+      if (!detail || !detail.contains(document.activeElement)) return;
+      this.detailSaveAndClose(ev.shiftKey);
+      return false;
+    };
+    this.scope.register(["Mod"], "Enter", onModEnter);
+    this.scope.register(["Mod", "Shift"], "Enter", onModEnter);
   }
 
   getViewType() {
@@ -3425,6 +3440,16 @@ export class ShixuView extends ItemView {
         }
       });
     };
+    this.detailSaveAndClose = saveAndClose;
+    // 标签候选列表打开时，按键由列表自己的 Scope 处理：同样让 Ctrl/Cmd(+Shift)+Enter 保存并关闭
+    const onSuggestModEnter = (ev: KeyboardEvent) => {
+      if (isImeEvent(ev)) return;
+      tagSuggest.close();
+      saveAndClose(ev.shiftKey);
+      return false;
+    };
+    tagSuggest.scope.register(["Mod"], "Enter", onSuggestModEnter);
+    tagSuggest.scope.register(["Mod", "Shift"], "Enter", onSuggestModEnter);
     el.addEventListener("keydown", (ev) => {
       if (ev.key !== "Enter" || isImeEvent(ev) || ev.altKey) return;
       const target = ev.target as HTMLElement;
