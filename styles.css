@@ -5563,3 +5563,14 @@
   line-height: 1.48;
   padding: 6px 4px 12px;
 }
+
+/* 日卡片「重置手动排序」按钮位于「+」左侧 */
+.sx-root button.sx-reset-order-btn + button.sx-sec-add-btn,
+.sx-root button.sx-reset-order-btn + button.sx-sec-add-btn:not(.clickable-icon) {
+  margin-left: 2px;
+}
+/* 禁用的菜单项仍需响应悬停，才能显示说明原因的提示 */
+.menu-item.is-disabled.sx-menu-item-hint {
+  pointer-events: auto;
+  cursor: default;
+}

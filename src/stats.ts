@@ -1,6 +1,7 @@
 // 统计与复盘仪表盘 v3.2：KPI 四联卡（含周环比与近30天日均）+ 14/30天趋势切换 + 四象限分布 + 清单进度 + 本周已完成流水 + 一键复制日报/周报/月报 + 历史归档
 import { Notice, setIcon } from "obsidian";
-import { WEEKDAYS, addDays, fmtDate, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
+import { WEEKDAYS, addDays, fmtDate, fmtMonth, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
+import { tr } from "./i18n";
 import { TaskNode, TaskStore } from "./store";
 
 export function buildDailyMarkdownReport(store: TaskStore): string {
@@ -20,26 +21,26 @@ export function buildDailyMarkdownReport(store: TaskStore): string {
   }
 
   const lines: string[] = [
-    `## 工作日报 · ${now} ${WEEKDAYS[nowDate.getDay()]}`,
+    tr("stats.dailyReport", { now, weekday: WEEKDAYS[nowDate.getDay()] }),
     "",
-    `- **今日完成**：${doneToday.length} 项 | **待跟进**：${openToday.length} 项`,
+    tr("stats.dailySummary", { done: doneToday.length, open: openToday.length }),
     "",
-    "### ✅ 今日已完成",
+    tr("stats.dailyDoneHeading"),
   ];
-  if (!doneToday.length) lines.push("- （暂无）");
+  if (!doneToday.length) lines.push(tr("stats.dailyNoneDone"));
   else for (const x of doneToday) lines.push(`- [x] [${x.list}] ${x.t.title}`);
 
-  lines.push("", "### 🔄 待跟进 / 进行中");
-  if (!openToday.length) lines.push("- （今日计划已全部清零）");
+  lines.push("", tr("stats.dailyOpenHeading"));
+  if (!openToday.length) lines.push(tr("stats.dailyAllCleared"));
   else {
     for (const x of openToday) {
-      const flag = x.t.important && x.t.urgent ? "（重要且紧急）" : x.t.important ? "（重要）" : "";
+      const flag = x.t.important && x.t.urgent ? tr("stats.flagImportantUrgent") : x.t.important ? tr("stats.flagImportant") : "";
       lines.push(`- [ ] [${x.list}] ${x.t.title}${flag}`);
     }
   }
 
-  lines.push("", `### 📅 明日计划（${tomorrow}）`);
-  if (!nextTomorrow.length) lines.push("- （暂无排期）");
+  lines.push("", tr("stats.dailyTomorrowHeading", { tomorrow }));
+  if (!nextTomorrow.length) lines.push(tr("stats.nothingScheduled"));
   else for (const x of nextTomorrow) lines.push(`- [ ] [${x.list}] ${x.t.title}${x.t.time ? ` ${x.t.time}` : ""}`);
 
   return lines.join("\n");
@@ -70,24 +71,24 @@ export function buildWeeklyMarkdownReport(store: TaskStore): string {
   }
 
   const lines: string[] = [
-    `## 工作周报 · ${weekStart} ~ ${weekEnd}`,
+    tr("stats.weeklyReport", { weekStart, weekEnd }),
     "",
-    `- **本周完成**：${totalDone} 项 | **下周排期**：${nextWeekPlan.length} 项`,
+    tr("stats.weeklySummary", { totalDone, planned: nextWeekPlan.length }),
     "",
-    "### ✅ 本周已完成",
+    tr("stats.weeklyDoneHeading"),
   ];
   if (!totalDone) {
-    lines.push("- （本周暂无已完成记录）");
+    lines.push(tr("stats.weeklyNoneDone"));
   } else {
     for (const [listName, items] of doneByList.entries()) {
-      lines.push(`- **${listName}**（${items.length} 项）`);
-      for (const t of items) lines.push(`  - [x] ${t.title}（${t.completedAt}）`);
+      lines.push(tr("stats.reportListHeading", { listName, n: items.length }));
+      for (const t of items) lines.push(tr("stats.weeklyDoneItem", { title: t.title, completedAt: t.completedAt }));
     }
   }
 
-  lines.push("", "### 📅 下周重点计划");
-  if (!nextWeekPlan.length) lines.push("- （暂无排期）");
-  else for (const x of nextWeekPlan) lines.push(`- [ ] [${x.list}] ${x.t.title}（${x.t.due}）`);
+  lines.push("", tr("stats.weeklyNextHeading"));
+  if (!nextWeekPlan.length) lines.push(tr("stats.nothingScheduled"));
+  else for (const x of nextWeekPlan) lines.push(tr("stats.nextWeekItem", { list: x.list, title: x.t.title, due: x.t.due }));
 
   return lines.join("\n");
 }
@@ -111,21 +112,22 @@ export function buildMonthlyMarkdownReport(store: TaskStore, year: number, month
   }
 
   const lines: string[] = [
-    `## 工作月报 · ${year}年${monthIndex + 1}月`,
+    tr("stats.monthlyReport", { month: fmtMonth(year, monthIndex) }),
     "",
-    `- **本月完成**：${totalDone} 项 | **活跃天数**：${activeDates.size} 天`,
+    tr("stats.monthlySummary", { totalDone, size: activeDates.size }),
     "",
-    "### ✅ 本月完成清单",
+    tr("stats.monthlyDoneHeading"),
   ];
 
   if (!totalDone) {
-    lines.push("- （本月暂无已完成记录）");
+    lines.push(tr("stats.monthlyNoneDone"));
   } else {
     for (const [listName, items] of doneByList.entries()) {
       items.sort((a, b) => (a.completedAt || a.due || "").localeCompare(b.completedAt || b.due || ""));
-      lines.push(`- **${listName}**（${items.length} 项）`);
+      lines.push(tr("stats.reportListHeading", { listName, n: items.length }));
       for (const t of items) {
-        lines.push(`  - [x] ${t.title}（${t.completedAt || t.due || ""}）`);
+        const d = t.completedAt || t.due || "";
+        lines.push(tr("stats.monthlyDoneItem", { title: t.title, d }));
       }
     }
   }
@@ -198,37 +200,41 @@ export function renderStatsView(
     else break;
   }
 
+  const avg30 = (doneLast30 / 30).toFixed(1);
+  const weekday = WEEKDAYS[nowDate.getDay()];
   const topBar = wrap.createDiv("sx-stats-top");
   const intro = topBar.createDiv("sx-stats-intro");
-  intro.createDiv("sx-stats-heading").setText("个人效率复盘");
-  intro.createDiv("sx-stats-sub").setText(`${now} ${WEEKDAYS[nowDate.getDay()]} · 近30天日均 ${(doneLast30 / 30).toFixed(1)} 项 · 累计完成 ${totalDone} 项`);
+  intro.createDiv("sx-stats-heading").setText(tr("stats.productivityReview"));
+  intro.createDiv("sx-stats-sub").setText(
+    tr("stats.subtitle", { now, weekday, avg30, totalDone })
+  );
 
   const topBtns = topBar.createDiv("sx-stats-actions");
 
   const copyDay = topBtns.createEl("button", { cls: "sx-btn" });
   setIcon(copyDay.createSpan("sx-btn-ic"), "copy");
-  copyDay.createSpan().setText("复制日报");
+  copyDay.createSpan().setText(tr("stats.copyDailyReport"));
   copyDay.addEventListener("click", () => {
     void (async () => {
     try {
       await navigator.clipboard.writeText(buildDailyMarkdownReport(store));
-      new Notice("今日日报已复制到剪贴板");
+      new Notice(tr("common.dailyReportCopiedToClipboard"));
     } catch {
-      new Notice("已生成日报");
+      new Notice(tr("common.dailyReportGenerated"));
     }
     })();
   });
 
   const copyWeek = topBtns.createEl("button", { cls: "sx-btn-primary" });
   setIcon(copyWeek.createSpan("sx-btn-ic"), "copy");
-  copyWeek.createSpan().setText("复制周报");
+  copyWeek.createSpan().setText(tr("stats.copyWeeklyReport"));
   copyWeek.addEventListener("click", () => {
     void (async () => {
     try {
       await navigator.clipboard.writeText(buildWeeklyMarkdownReport(store));
-      new Notice("本周周报已复制到剪贴板");
+      new Notice(tr("stats.weeklyReportCopiedToClipboard"));
     } catch {
-      new Notice("已生成周报");
+      new Notice(tr("stats.weeklyReportGenerated"));
     }
     })();
   });
@@ -237,10 +243,13 @@ export function renderStatsView(
   const todayTotal = doneToday + openToday;
   const todayRate = todayTotal ? Math.round((doneToday / todayTotal) * 100) : 0;
   const weekDiff = doneThisWeek - doneLastWeek;
+  const diff = weekDiff > 0 ? `+${weekDiff}` : String(weekDiff);
   const weekSub =
-    doneLastWeek > 0
-      ? `较上周 ${weekDiff > 0 ? `+${weekDiff}` : weekDiff === 0 ? "持平" : `${weekDiff}`} · 近30天 ${doneLast30} 项`
-      : `近30天完成 ${doneLast30} 项 · 日均 ${(doneLast30 / 30).toFixed(1)}`;
+    doneLastWeek === 0
+      ? tr("stats.last30Summary", { doneLast30, avg30 })
+      : weekDiff === 0
+        ? tr("stats.weekSame", { doneLast30 })
+        : tr("stats.weekDiff", { diff, doneLast30 });
 
   const mkKpi = (label: string, value: string, sub: string, icon: string, tone: string) => {
     const card = kpiGrid.createDiv(`sx-kpi-card is-${tone}`);
@@ -251,20 +260,32 @@ export function renderStatsView(
     card.createDiv("sx-kpi-sub").setText(sub);
   };
 
-  mkKpi("今日完成", `${doneToday}`, `完成率 ${todayRate}% · 剩余 ${openToday} 项`, "check-circle-2", "green");
-  mkKpi("本周完成", `${doneThisWeek}`, weekSub, "calendar-days", "purple");
-  mkKpi("连续打卡", `${streak} 天`, streak > 0 ? "保持稳定推进节奏" : "完成今日首项即可点亮", "flame", "orange");
-  mkKpi("当前待办", `${totalOpen}`, overdueCount > 0 ? `其中 ${overdueCount} 项已顺延` : "排期健康无积压", "inbox", "blue");
+  mkKpi(tr("stats.doneToday"), `${doneToday}`, tr("stats.todayProgress", { todayRate, openToday }), "check-circle-2", "green");
+  mkKpi(tr("stats.doneThisWeek"), `${doneThisWeek}`, weekSub, "calendar-days", "purple");
+  mkKpi(
+    tr("stats.streak"),
+    tr("stats.streakDays", { count: streak }),
+    streak > 0 ? tr("stats.keepUpTheSteadyPace") : tr("stats.streakEmpty"),
+    "flame",
+    "orange"
+  );
+  mkKpi(
+    tr("stats.openTasks"),
+    `${totalOpen}`,
+    overdueCount > 0 ? tr("stats.postponedCount", { overdueCount }) : tr("stats.noBacklog"),
+    "inbox",
+    "blue"
+  );
 
   const midGrid = wrap.createDiv("sx-stats-grid");
 
   const trendCard = midGrid.createDiv("sx-stats-card");
   const trendHead = trendCard.createDiv("sx-stats-card-head");
-  trendHead.createDiv("sx-stats-card-title").setText(`近 ${trendDays} 天完成趋势`);
+  trendHead.createDiv("sx-stats-card-title").setText(tr("stats.trendTitle", { trendDays }));
   if (opts?.onChangeTrendDays) {
     const seg = trendHead.createDiv("sx-seg-group sx-stats-range-seg");
     for (const d of [14, 30] as const) {
-      const b = seg.createEl("button", { cls: "sx-seg-btn" + (trendDays === d ? " is-on" : ""), text: `${d}天` });
+      const b = seg.createEl("button", { cls: "sx-seg-btn" + (trendDays === d ? " is-on" : ""), text: tr("stats.trendRangeDays", { d }) });
       b.addEventListener("click", () => opts.onChangeTrendDays?.(d));
     }
   }
@@ -283,7 +304,7 @@ export function renderStatsView(
   const chartBox = trendCard.createDiv("sx-bar-chart" + (trendDays === 30 ? " is-dense" : ""));
   for (const item of daysArr) {
     const col = chartBox.createDiv("sx-bar-col" + (item.date === now ? " is-today" : ""));
-    col.title = `${item.date}：完成 ${item.count} 项`;
+    col.title = tr("stats.trendBarTooltip", { date: item.date, count: item.count });
     const val = col.createDiv("sx-bar-val");
     if (item.count > 0 && (trendDays === 14 || item.count >= maxDay * 0.6)) val.setText(String(item.count));
     const track = col.createDiv("sx-bar-track");
@@ -294,12 +315,12 @@ export function renderStatsView(
   }
 
   const quadCard = midGrid.createDiv("sx-stats-card");
-  quadCard.createDiv("sx-stats-card-title").setText("待办四象限分布");
+  quadCard.createDiv("sx-stats-card-title").setText(tr("stats.openTasksByQuadrant"));
   const quadMeta = [
-    { name: "Ⅰ 重要且紧急", count: quadCounts[0], color: "#e11d48" },
-    { name: "Ⅱ 重要不紧急", count: quadCounts[1], color: "#d97706" },
-    { name: "Ⅲ 紧急不重要", count: quadCounts[2], color: "#2563eb" },
-    { name: "Ⅳ 不重要不紧急", count: quadCounts[3], color: "#94a3b8" },
+    { name: tr("stats.quadrant1"), count: quadCounts[0], color: "#e11d48" },
+    { name: tr("stats.quadrant2"), count: quadCounts[1], color: "#d97706" },
+    { name: tr("stats.quadrant3"), count: quadCounts[2], color: "#2563eb" },
+    { name: tr("stats.quadrant4"), count: quadCounts[3], color: "#94a3b8" },
   ];
   const quadTotal = quadCounts.reduce((a, b) => a + b, 0) || 1;
   const stackBar = quadCard.createDiv("sx-stack-bar");
@@ -308,7 +329,7 @@ export function renderStatsView(
     const seg = stackBar.createDiv("sx-stack-seg");
     seg.style.width = `${(q.count / quadTotal) * 100}%`;
     seg.style.background = q.color;
-    seg.title = `${q.name}：${q.count} 项`;
+    seg.title = tr("stats.quadrantTooltip", { name: q.name, count: q.count });
   }
   const quadList = quadCard.createDiv("sx-quad-stat-list");
   for (const q of quadMeta) {
@@ -317,11 +338,11 @@ export function renderStatsView(
     const dot = row.createSpan("sx-quad-stat-dot");
     dot.style.background = q.color;
     row.createSpan("sx-quad-stat-name").setText(q.name);
-    row.createSpan("sx-quad-stat-val").setText(`${q.count} 项 (${pct}%)`);
+    row.createSpan("sx-quad-stat-val").setText(tr("stats.quadrantCount", { count: q.count, pct }));
   }
 
   const listCard = wrap.createDiv("sx-stats-card");
-  listCard.createDiv("sx-stats-card-title").setText("各清单进展一览");
+  listCard.createDiv("sx-stats-card-title").setText(tr("stats.progressByList"));
   const listRows = listCard.createDiv("sx-list-stat-rows");
   for (const l of store.lists) {
     const open = l.tasks.filter((t) => t.status === " ").length;
@@ -340,15 +361,15 @@ export function renderStatsView(
     const fill = track.createDiv("sx-list-stat-fill c-" + store.colorOf(l.name));
     fill.style.width = `${pct}%`;
 
-    r.createSpan("sx-list-stat-meta").setText(`待办 ${open} · 近30天 ${done30} · 累计 ${done}`);
+    r.createSpan("sx-list-stat-meta").setText(tr("stats.listProgress", { open, done30, done }));
   }
 
   // 本周已完成事项时间流水
   const logCard = wrap.createDiv("sx-stats-card");
-  logCard.createDiv("sx-stats-card-title").setText("本周已完成流水");
+  logCard.createDiv("sx-stats-card-title").setText(tr("stats.completedThisWeek"));
   const sortedDays = [...recentDoneByDay.keys()].sort((a, b) => b.localeCompare(a));
   if (!sortedDays.length) {
-    logCard.createDiv("sx-empty sx-empty-compact").setText("本周暂无已完成事项");
+    logCard.createDiv("sx-empty sx-empty-compact").setText(tr("stats.nothingCompletedThisWeek"));
   } else {
     const logWrap = logCard.createDiv("sx-done-log");
     for (const dStr of sortedDays) {
