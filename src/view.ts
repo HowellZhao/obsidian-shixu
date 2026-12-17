@@ -3,6 +3,7 @@ import { ItemView, Menu, MenuItem, Notice, TFile, TFolder, WorkspaceLeaf, normal
 import { WEEKDAYS, addDays, diffDays, fmtDate, humanDate, humanRepeat, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, isImeEvent, renderSmartPreview } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
+import { isValidTag } from "./tags";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
@@ -3275,6 +3276,10 @@ export class ShixuView extends ItemView {
       if (isImeEvent(ev)) return;
       if (ev.key === "Enter") {
         const clean = tagInput.value.trim().replace(/^#+/, "").replace(/\s+/g, "");
+        if (clean && !isValidTag(clean)) {
+          new Notice("标签不能为纯数字，也不能包含标点符号（如 , . : ; ! ? # 等）");
+          return;
+        }
         if (clean && !(t.tags || []).includes(clean)) {
           void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
         }
