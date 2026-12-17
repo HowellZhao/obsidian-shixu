@@ -392,6 +392,7 @@
     "heatmapTooltip": "{{ds}}：已完成 {{doneN}} 项，待办 {{openN}} 项",
     "importantNotUrgent": "重要不紧急",
     "insights": "洞察",
+    "invalidTag": "标签不能为纯数字，也不能包含标点符号（如 , . : ; ! ? # 等）",
     "listLayout": "列表",
     "listTitle": "清单",
     "loadMoreLeft": "加载更多（剩余 {{remain}} 条）",

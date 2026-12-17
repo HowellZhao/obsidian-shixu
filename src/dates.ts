@@ -1,5 +1,6 @@
 // 日期与智能自然语言解析（支持中英文混排、无空格前置日期/时间/重复、#标签、月末钳制、时区安全）
 import { tr } from "./i18n";
+import { extractTags } from "./tags";
 
 export function pad(n: number): string {
   return n < 10 ? "0" + n : String(n);
@@ -322,12 +323,8 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
   };
   const allUnits = alt(UNIT_KEYS.flatMap(([k]) => kw[k]));
 
-  // 1. 提取 #标签（支持中英文、数字、下划线、斜杠、连字符）
-  title = title
-    .replace(/(?:^|\s)#([一-龥a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag: string) => {
-      if (!tags.includes(tag)) tags.push(tag);
-      return " ";
-    })
+  // 1. 提取 #标签（规则与 Obsidian 一致，支持任意语言字母，如中文、ä ö ü）
+  title = extractTags(title, tags)
     .replace(/\s+/g, " ")
     .trim();
 

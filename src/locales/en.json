@@ -401,6 +401,7 @@
     "heatmapTooltip": "{{ds}}: {{doneN}} done, {{openN}} open",
     "importantNotUrgent": "Important, not urgent",
     "insights": "Insights",
+    "invalidTag": "A tag cannot consist of digits only or contain punctuation (such as , . : ; ! ? #)",
     "listLayout": "List",
     "listTitle": "List",
     "loadMoreLeft": "Load more ({{remain}} left)",

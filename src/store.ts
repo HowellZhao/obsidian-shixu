@@ -2,6 +2,7 @@
 import { App, Events, TFile, normalizePath } from "obsidian";
 import { QUICK_ADD_LANGS, QuickAddLang, diffDays, nextOccurrence, overdueDays, parseSmartInput, today } from "./dates";
 import { tr } from "./i18n";
+import { extractTags } from "./tags";
 
 export type TaskStatus = " " | "x" | "-";
 export type SortMode = "smart" | "time" | "manual";
@@ -198,10 +199,7 @@ export function parseTaskLine(line: string): TaskNode | null {
 
   // 解析原生 Obsidian #标签（空格或行首触发，不影响 [[笔记#章节]]）
   const tags: string[] = [];
-  rest = rest.replace(/(?:^|\s)#([\u4e00-\u9fa5a-zA-Z0-9_/-]{1,24})(?=\s|$)/g, (_, tag: string) => {
-    if (!tags.includes(tag)) tags.push(tag);
-    return " ";
-  });
+  rest = extractTags(rest, tags);
   node.tags = tags;
 
   node.title = rest.replace(/\s+/g, " ").trim();

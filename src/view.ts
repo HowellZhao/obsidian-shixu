@@ -4,6 +4,7 @@ import { WEEKDAYS, addDays, canonicalRepeat, diffDays, fmtDate, fmtMonth, fmtMon
 import { lang, tr } from "./i18n";
 import { AddTaskModal, ConfirmModal, ListAppearanceModal, TextPromptModal, autoSizeTextarea, isImeEvent, renderSmartPreview } from "./modals";
 import { buildDailyMarkdownReport, buildMonthlyMarkdownReport, renderStatsView } from "./stats";
+import { isValidTag } from "./tags";
 import { BoardLayout, ListInfo, SortMode, TaskNode, TaskStore, smartSort, taskCoversDate } from "./store";
 
 export const VIEW_TYPE_SHIXU = "shixu-view";
@@ -3295,6 +3296,10 @@ export class ShixuView extends ItemView {
       if (isImeEvent(ev)) return;
       if (ev.key === "Enter") {
         const clean = tagInput.value.trim().replace(/^#+/, "").replace(/\s+/g, "");
+        if (clean && !isValidTag(clean)) {
+          new Notice(tr("view.invalidTag"));
+          return;
+        }
         if (clean && !(t.tags || []).includes(clean)) {
           void this.store.update(t.id, { tags: [...(t.tags || []), clean] });
         }

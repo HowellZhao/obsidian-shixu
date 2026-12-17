@@ -154,3 +154,18 @@ setQuickAddLanguages([]);
 const none2 = parseSmartInput("明天 tomorrow 15:30 12/9 #tag", NOW);
 assert(none2.title === "明天 tomorrow" && none2.time === "15:30" && none2.due === "2026-12-09" && none2.tags[0] === "tag", `全部关闭时仅识别通用格式 ${JSON.stringify(none2)}`);
 setQuickAddLanguages(["zh"]);
+
+// ---- #标签：与 Obsidian 规则一致 ----
+p = parseSmartInput("Einkaufen #Küche #Bücher/Größe #straße", NOW);
+assert(JSON.stringify(p.tags) === JSON.stringify(["Küche", "Bücher/Größe", "straße"]) && p.title === "Einkaufen", `变音符标签 ${JSON.stringify(p.tags)}`);
+p = parseSmartInput("任务 #工作, #café. #日本語 #tag-a_b #🎉", NOW);
+assert(JSON.stringify(p.tags) === JSON.stringify(["工作", "café", "日本語", "tag-a_b", "🎉"]), `标点结束标签 ${JSON.stringify(p.tags)}`);
+p = parseSmartInput("Issue #123 修复", NOW);
+assert(p.tags.length === 0 && p.title === "Issue #123 修复", "纯数字不是标签");
+p = parseSmartInput("见 [[笔记#章节]] a#b #ok", NOW);
+assert(JSON.stringify(p.tags) === JSON.stringify(["ok"]) && p.title === "见 [[笔记#章节]] a#b", "非空白后的 # 不是标签");
+p = parseSmartInput("#y2024 #a1 长标签 #abcdefghijklmnopqrstuvwxyz0123", NOW);
+assert(JSON.stringify(p.tags) === JSON.stringify(["y2024", "a1", "abcdefghijklmnopqrstuvwxyz0123"]), "数字混合与长标签");
+const tg = parseMarkdown("- [ ] Ärger klären #Büro #Österreich 📅 2026-12-03");
+assert(JSON.stringify(tg[0].tags) === JSON.stringify(["Büro", "Österreich"]) && tg[0].title === "Ärger klären" && tg[0].due === "2026-12-03", "Markdown 解析变音符标签");
+assert(JSON.stringify(parseMarkdown(serializeTasks(tg))[0].tags) === JSON.stringify(["Büro", "Österreich"]), "变音符标签序列化往返");
