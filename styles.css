@@ -5477,18 +5477,32 @@
     padding: 12px 16px 20px !important;
     gap: 12px !important;
   }
-  /* 手机端底部操作栏固定在 Obsidian 悬浮底栏正上方，永不随内容滚走且永不被遮挡 */
+  /* 手机端底部操作栏固定在 Obsidian 悬浮底栏正上方，主次分明：完成为主按钮 + 右侧轻量次操作 */
   .sx-detail .sx-detail-btns {
-    display: grid !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    display: flex !important;
+    align-items: center !important;
     gap: 8px !important;
     padding: 10px 14px calc(74px + env(safe-area-inset-bottom, 0px)) !important;
   }
-  .sx-detail .sx-detail-btns button {
-    height: 38px !important;
-    padding: 0 4px !important;
-    font-size: 13px !important;
-    white-space: nowrap !important;
+  .sx-detail .sx-detail-btns button.sx-detail-done-btn {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 40px !important;
+    font-size: 14px !important;
+  }
+  .sx-detail .sx-detail-btns button.sx-detail-ghost-btn {
+    width: auto !important;
+    flex: 0 0 auto !important;
+    height: 36px !important;
+    padding: 0 10px !important;
+    font-size: 12.5px !important;
+  }
+  .sx-detail .sx-detail-btns button.sx-detail-icon-act {
+    width: 36px !important;
+    flex: 0 0 36px !important;
+    height: 36px !important;
+    padding: 0 !important;
   }
 }
 
@@ -5562,4 +5576,1045 @@
   font-weight: 600;
   line-height: 1.48;
   padding: 6px 4px 12px;
+}
+
+/* ==========================================================================
+   v5.5.2 任务计时器 · 极简克制静谧美学（无多余开关 · 低饱和柔和色彩）
+   ========================================================================== */
+@keyframes sx-timer-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.82); }
+}
+
+/* 顶部正在计时横幅：柔和鼠尾草灰绿，低调不刺眼 */
+.sx-active-timer-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 20px 8px;
+  padding: 7px 14px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.032);
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  flex: 0 0 auto;
+}
+.theme-dark .sx-active-timer-banner {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.sx-timer-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+  flex: 0 0 auto;
+  animation: sx-timer-pulse 1.8s ease-in-out infinite;
+}
+.sx-active-timer-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sx-active-timer-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sx-title-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sx-active-timer-title:hover {
+  color: var(--sx-primary);
+}
+.sx-active-timer-clock {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #047857;
+  background: rgba(16, 185, 129, 0.09);
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+.theme-dark .sx-active-timer-clock {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.15);
+}
+.sx-active-timer-pause {
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex: 0 0 auto;
+  box-shadow: none;
+}
+.sx-active-timer-pause:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.theme-dark .sx-active-timer-pause {
+  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+}
+
+/* 任务行一键计时胶囊：低饱和静谧灰，运行中淡雅鼠尾草绿 */
+.sx-root button.sx-task-timer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(15, 23, 42, 0.03);
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  box-shadow: none;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.sx-root button.sx-task-timer-btn:hover {
+  background: rgba(15, 23, 42, 0.065);
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+.sx-root button.sx-task-timer-btn.is-running {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.28);
+  font-weight: 600;
+}
+.sx-root button.sx-task-timer-btn.is-hit {
+  background: rgba(22, 163, 74, 0.08);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.2);
+}
+.theme-dark .sx-root button.sx-task-timer-btn {
+  background: rgba(255, 255, 255, 0.05);
+  color: #94a3b8;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+.theme-dark .sx-root button.sx-task-timer-btn.is-running {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+.theme-dark .sx-root button.sx-task-timer-btn.is-hit {
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
+}
+
+/* 折叠态「Time Tracking」触发器：透明底 + 居中英文 + 极细两端分隔线，展开后才呈现卡片底色 */
+.sx-timer-opt-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+  border: none;
+  transition: background-color 0.16s ease, padding 0.16s ease;
+}
+.sx-timer-opt-box.is-open {
+  padding: 10px 12px;
+  background: #f8f9fb;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+.theme-dark .sx-timer-opt-box {
+  background: transparent;
+}
+.theme-dark .sx-timer-opt-box.is-open {
+  background: #1d2029;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.sx-timer-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 24px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.16s ease;
+}
+.sx-timer-opt-box:not(.is-open) .sx-timer-toggle-row::before,
+.sx-timer-opt-box:not(.is-open) .sx-timer-toggle-row::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.065);
+  transition: background-color 0.16s ease;
+}
+.theme-dark .sx-timer-opt-box:not(.is-open) .sx-timer-toggle-row::before,
+.theme-dark .sx-timer-opt-box:not(.is-open) .sx-timer-toggle-row::after {
+  background: rgba(255, 255, 255, 0.075);
+}
+.sx-timer-opt-box:not(.is-open) .sx-timer-toggle-row:hover {
+  background: rgba(15, 23, 42, 0.025);
+}
+.theme-dark .sx-timer-opt-box:not(.is-open) .sx-timer-toggle-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.sx-timer-opt-box.is-open .sx-timer-toggle-row {
+  justify-content: space-between;
+  min-height: 22px;
+  padding: 0;
+}
+.sx-timer-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 24px;
+  padding: 0 4px;
+  margin: 2px 0;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.16s ease;
+}
+.sx-timer-opt-row::before,
+.sx-timer-opt-row::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: rgba(15, 23, 42, 0.065);
+  transition: background-color 0.16s ease;
+}
+.sx-timer-opt-row:hover {
+  background: rgba(15, 23, 42, 0.025);
+}
+.sx-timer-opt-row:hover::before,
+.sx-timer-opt-row:hover::after {
+  background: rgba(15, 23, 42, 0.11);
+}
+.theme-dark .sx-timer-opt-row {
+  background: transparent;
+}
+.theme-dark .sx-timer-opt-row::before,
+.theme-dark .sx-timer-opt-row::after {
+  background: rgba(255, 255, 255, 0.075);
+}
+.theme-dark .sx-timer-opt-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.theme-dark .sx-timer-opt-row:hover::before,
+.theme-dark .sx-timer-opt-row:hover::after {
+  background: rgba(255, 255, 255, 0.13);
+}
+.sx-timer-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sx-timer-toggle-lbl {
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  transition: color 0.16s ease;
+}
+.sx-timer-opt-row:hover .sx-timer-toggle-lbl,
+.sx-timer-opt-box:hover .sx-timer-toggle-lbl {
+  color: #475569;
+}
+.sx-timer-opt-box.is-open .sx-timer-toggle-lbl {
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: #334155;
+}
+.theme-dark .sx-timer-toggle-lbl {
+  color: #64748b;
+}
+.theme-dark .sx-timer-opt-row:hover .sx-timer-toggle-lbl,
+.theme-dark .sx-timer-opt-box:hover .sx-timer-toggle-lbl {
+  color: #cbd5e1;
+}
+.theme-dark .sx-timer-opt-box.is-open .sx-timer-toggle-lbl {
+  color: #e2e8f0;
+}
+.sx-timer-toggle-hint {
+  font-size: 11px;
+  color: #94a3b8;
+  opacity: 0.78;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.sx-timer-opt-box:hover .sx-timer-toggle-hint {
+  opacity: 1;
+  color: #64748b;
+}
+.sx-timer-toggle-chev {
+  display: inline-flex;
+  align-items: center;
+  color: #cbd5e1;
+}
+.sx-timer-toggle-chev svg {
+  width: 14px;
+  height: 14px;
+}
+.sx-timer-opt-row:hover .sx-timer-toggle-chev,
+.sx-timer-opt-box:hover .sx-timer-toggle-chev {
+  color: #94a3b8;
+}
+
+/* 单行每日目标配置栏 */
+.sx-timer-config-row,
+.sx-detail-timer-target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(15, 23, 42, 0.05);
+}
+.theme-dark .sx-timer-config-row,
+.theme-dark .sx-detail-timer-target-row {
+  border-top-color: rgba(255, 255, 255, 0.06);
+}
+.sx-timer-cfg-lbl {
+  font-size: 12px;
+  color: #64748b;
+  white-space: nowrap;
+}
+.theme-dark .sx-timer-cfg-lbl {
+  color: #94a3b8;
+}
+.sx-timer-cfg-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sx-root select.sx-timer-target-sel,
+.modal select.sx-timer-target-sel {
+  height: 28px;
+  padding: 0 24px 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: none;
+}
+.theme-dark .sx-root select.sx-timer-target-sel,
+.theme-dark .modal select.sx-timer-target-sel {
+  background: #232734;
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #e2e8f0;
+}
+.sx-timer-custom-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sx-root input.sx-timer-custom-inp,
+.modal input.sx-timer-custom-inp {
+  width: 54px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  font-size: 12px;
+  text-align: center;
+  box-shadow: none;
+}
+.theme-dark .sx-root input.sx-timer-custom-inp,
+.theme-dark .modal input.sx-timer-custom-inp {
+  background: #232734;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.sx-timer-custom-unit {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+/* 展开后的详情抽屉计时卡片：温润中性极简风，克制耐看 */
+.sx-detail-timer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: #fafafa;
+  border: 1px solid rgba(15, 23, 42, 0.065);
+}
+.sx-detail-timer-card.is-running {
+  background: #f6fbf9;
+  border-color: rgba(16, 185, 129, 0.22);
+}
+.theme-dark .sx-detail-timer-card {
+  background: #1d2029;
+  border-color: rgba(255, 255, 255, 0.07);
+}
+.theme-dark .sx-detail-timer-card.is-running {
+  background: rgba(16, 185, 129, 0.07);
+  border-color: rgba(16, 185, 129, 0.22);
+}
+.sx-detail-timer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sx-detail-timer-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+}
+.theme-dark .sx-detail-timer-title {
+  color: #cbd5e1;
+}
+.sx-timer-longterm-tag {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.055);
+  color: #64748b;
+}
+.theme-dark .sx-timer-longterm-tag {
+  background: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+}
+.sx-detail-timer-head-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sx-root button.sx-detail-timer-7d {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  cursor: pointer;
+  box-shadow: none;
+  white-space: nowrap;
+}
+.sx-root button.sx-detail-timer-7d:hover {
+  background: rgba(15, 23, 42, 0.05);
+  color: #475569;
+}
+.sx-root button.sx-detail-timer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  box-shadow: none;
+}
+.sx-root button.sx-detail-timer-close svg {
+  width: 13px;
+  height: 13px;
+}
+.sx-root button.sx-detail-timer-close:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: #64748b;
+}
+.sx-detail-timer-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.055);
+}
+.theme-dark .sx-detail-timer-hero {
+  background: #161922;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+.sx-detail-timer-clock-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sx-detail-timer-clock {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #1e293b;
+}
+.sx-detail-timer-clock.is-running {
+  color: #047857;
+}
+.theme-dark .sx-detail-timer-clock {
+  color: #f1f5f9;
+}
+.theme-dark .sx-detail-timer-clock.is-running {
+  color: #6ee7b7;
+}
+.sx-detail-timer-sub {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+.sx-root button.sx-detail-timer-btn {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: 0 0 auto;
+  box-shadow: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.sx-root button.sx-detail-timer-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+.sx-root button.sx-detail-timer-btn.is-running {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.28);
+}
+.sx-root button.sx-detail-timer-btn.is-running:hover {
+  background: rgba(16, 185, 129, 0.18);
+}
+.theme-dark .sx-root button.sx-detail-timer-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+}
+.theme-dark .sx-root button.sx-detail-timer-btn.is-running {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+/* 计时进度条 & 计时统计专页 */
+.sx-timer-prog-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+  overflow: hidden;
+}
+.sx-timer-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #64748b, #94a3b8);
+  transition: width 0.25s ease;
+}
+.sx-timer-prog-fill.is-hit {
+  background: linear-gradient(90deg, #16a34a, #22c55e);
+}
+.sx-timer-bar-fill {
+  background: linear-gradient(180deg, #0ea5e9, #38bdf8);
+}
+.sx-timer-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sx-timer-task-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.025);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+.sx-timer-task-row.is-running {
+  background: rgba(240, 249, 255, 0.85);
+  border-color: rgba(14, 165, 233, 0.3);
+}
+.theme-dark .sx-timer-task-row {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+.theme-dark .sx-timer-task-row.is-running {
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(56, 189, 248, 0.32);
+}
+.sx-timer-task-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sx-timer-task-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.sx-timer-task-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sx-title-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sx-timer-task-name.is-clickable {
+  cursor: pointer;
+}
+.sx-timer-task-name.is-clickable:hover {
+  color: var(--sx-primary);
+}
+.sx-timer-target-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
+  flex: 0 0 auto;
+}
+.theme-dark .sx-timer-target-badge {
+  color: #7dd3fc;
+}
+.sx-timer-task-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--sx-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sx-timer-task-today {
+  font-weight: 600;
+  color: var(--sx-title-ink);
+}
+.sx-root button.sx-timer-ctrl-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  background: #ffffff;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.sx-root button.sx-timer-ctrl-btn.is-running {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+}
+.sx-timer-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.sx-timer-day-sum {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0284c7;
+}
+.sx-timer-log-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.sx-timer-log-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sx-timer-log-bar {
+  width: 72px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.07);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.sx-timer-log-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #0ea5e9;
+}
+.sx-timer-log-dur {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--sx-muted);
+  min-width: 56px;
+  text-align: right;
+  flex: 0 0 auto;
+}
+@media (max-width: 768px) {
+  .sx-active-timer-banner {
+    margin: 0 12px 6px;
+    padding: 7px 10px;
+  }
+  .sx-timer-log-bar {
+    width: 44px;
+  }
+}
+
+
+/* ==========================================================================
+   v5.5.5 顶栏「Time Tracking」按钮 + 详情页底部主次分明操作栏
+   ========================================================================== */
+.sx-detail-head > button.sx-detail-timer-trigger {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.sx-root button.sx-detail-timer-trigger,
+.modal button.sx-detail-timer-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(15, 23, 42, 0.035);
+  color: #64748b;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.sx-root button.sx-detail-timer-trigger:hover,
+.modal button.sx-detail-timer-trigger:hover {
+  background: rgba(15, 23, 42, 0.07);
+  border-color: rgba(15, 23, 42, 0.13);
+  color: #1e293b;
+}
+.sx-root button.sx-detail-timer-trigger.is-on,
+.modal button.sx-detail-timer-trigger.is-on {
+  background: rgba(16, 185, 129, 0.10);
+  border-color: rgba(16, 185, 129, 0.24);
+  color: #059669;
+}
+.sx-root button.sx-detail-timer-trigger.is-running {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #047857;
+}
+.theme-dark .sx-root button.sx-detail-timer-trigger,
+.theme-dark .modal button.sx-detail-timer-trigger {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #94a3b8;
+}
+.theme-dark .sx-root button.sx-detail-timer-trigger:hover,
+.theme-dark .modal button.sx-detail-timer-trigger:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #e2e8f0;
+}
+.theme-dark .sx-root button.sx-detail-timer-trigger.is-on,
+.theme-dark .modal button.sx-detail-timer-trigger.is-on {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.28);
+  color: #6ee7b7;
+}
+.modal button.sx-modal-timer-trigger {
+  margin-right: auto;
+  height: 32px;
+  padding: 0 12px;
+}
+
+/* 详情页底部操作栏：主按钮「完成」占主位，次操作「失败 / 文件图标 / 删除图标」右侧轻量收拢 */
+.sx-root .sx-detail .sx-detail-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-reopen {
+  background-color: #f1f5f9;
+  color: #334155;
+  box-shadow: none;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-reopen {
+  background-color: #272a33;
+  color: #e2e8f0;
+}
+.sx-detail-done-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sx-detail-done-ic svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.3;
+}
+.sx-detail-sub-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-ghost-btn {
+  height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 9px;
+  background-color: transparent;
+  color: #64748b;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-ghost-btn:hover {
+  background-color: rgba(15, 23, 42, 0.055);
+  color: #334155;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-ghost-btn {
+  color: #94a3b8;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-ghost-btn:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background-color: transparent;
+  color: #64748b;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act svg {
+  width: 16px;
+  height: 16px;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act:hover {
+  background-color: rgba(15, 23, 42, 0.055);
+  color: #1e293b;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act.is-danger {
+  color: #94a3b8;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act.is-danger:hover {
+  background-color: rgba(225, 29, 72, 0.09);
+  color: #e11d48;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act {
+  color: #94a3b8;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: #f1f5f9;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act.is-danger {
+  color: #64748b;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-icon-act.is-danger:hover {
+  background-color: rgba(244, 63, 94, 0.14);
+  color: #fb7185;
+}
+@media (max-width: 760px) {
+  .modal .sx-addmodal .sx-modal-btns button.sx-modal-timer-trigger {
+    grid-column: 1 / -1;
+    justify-self: start;
+    width: auto;
+    height: 30px;
+    padding: 0 11px;
+    font-size: 11.5px;
+    margin-bottom: 2px;
+  }
+}
+
+
+/* ==========================================================================
+   v5.5.6 柔和协调「完成」主按钮 + 紧凑型「日期与重复」卡片
+   ========================================================================== */
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-complete {
+  background-color: rgba(0, 113, 227, 0.10);
+  border: 1px solid rgba(0, 113, 227, 0.22);
+  color: #0062c4;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-complete:hover {
+  background-color: rgba(0, 113, 227, 0.16);
+  border-color: rgba(0, 113, 227, 0.34);
+  color: #004fa3;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-complete {
+  background-color: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  color: #93c5fd;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-complete:hover {
+  background-color: rgba(59, 130, 246, 0.24);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #dbeafe;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-reopen {
+  background-color: rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: #334155;
+}
+.sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-reopen:hover {
+  background-color: rgba(15, 23, 42, 0.09);
+}
+.theme-dark .sx-root .sx-detail .sx-detail-btns button.sx-detail-done-btn.is-reopen {
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #e2e8f0;
+}
+
+/* 紧凑型「日期与重复」卡片：压缩 ~40% 纵向篇幅 */
+.sx-detail .sx-detail-sched-compact {
+  padding: 9px 11px 10px;
+  gap: 6px;
+}
+.sx-detail .sx-detail-sched-compact .sx-sched-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+.sx-detail .sx-detail-sched-compact .sx-sched-head-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sx-detail .sx-detail-sched-compact .sx-sched-quick-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.sx-root .sx-detail .sx-detail-sched-compact button.sx-sched-qbtn {
+  height: 22px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background-color: transparent;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.sx-root .sx-detail .sx-detail-sched-compact button.sx-sched-qbtn:hover {
+  background-color: rgba(37, 99, 235, 0.09);
+  color: #1d4ed8;
+}
+.sx-root .sx-detail .sx-detail-sched-compact button.sx-sched-qbtn.is-clear {
+  color: #94a3b8;
+}
+.sx-root .sx-detail .sx-detail-sched-compact button.sx-sched-qbtn.is-clear:hover {
+  background-color: rgba(225, 29, 72, 0.08);
+  color: #e11d48;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-sched-compact button.sx-sched-qbtn {
+  color: #94a3b8;
+}
+.theme-dark .sx-root .sx-detail .sx-detail-sched-compact button.sx-sched-qbtn:hover {
+  background-color: rgba(96, 165, 250, 0.14);
+  color: #93c5fd;
+}
+.sx-detail .sx-detail-sched-compact .sx-detail-pair {
+  gap: 8px;
+}
+.sx-detail .sx-detail-sched-compact .sx-add-field-col {
+  gap: 2px;
+}
+.sx-detail .sx-detail-sched-compact .sx-add-field-cap {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: #94a3b8;
+}
+.sx-detail .sx-detail-sched-compact input.sx-field-date,
+.sx-detail .sx-detail-sched-compact select.sx-field-repeat {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+@media (max-width: 760px) {
+  .sx-detail .sx-detail-btns button.sx-detail-done-btn {
+    height: 38px !important;
+  }
 }

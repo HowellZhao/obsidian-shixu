@@ -1,6 +1,6 @@
 {
   "name": "shixu-obsidian-plugin",
-  "version": "5.4.4",
+  "version": "5.5.6",
   "private": true,
   "scripts": {
     "build": "node esbuild.config.mjs production",
