@@ -23,6 +23,20 @@ export interface TaskNode {
   targetMinutes: number | null;
   children: TaskNode[];
   id: string;
+  syncId?: string;
+}
+
+export interface ConflictFileInfo {
+  name: string;
+  path: string;
+}
+
+export interface DuplicateGroupInfo {
+  listName: string;
+  syncId: string;
+  title: string;
+  count: number;
+  identical: boolean;
 }
 
 export interface ListInfo {
@@ -55,6 +69,21 @@ interface UndoEntry {
 
 const FIELD_RE = /\[(重要|紧急)::\s*(是|true|yes|1)\]/g;
 const POSTPONE_RE = /\[顺延::\s*(\d+)\]/;
+const SYNC_ID_RE = /<!--\s*id:([a-z0-9]{4,12})\s*-->/i;
+const CONFLICT_FILE_RE = /(?:-NSConflict\d*(?:-|$)|[-_\s](?:冲突|conflict)(?:\s*\d*)?$|冲突副本|conflicted\s+copy)/i;
+
+const SYNC_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+export function genSyncId(): string {
+  let s = "";
+  for (let i = 0; i < 6; i++) {
+    s += SYNC_ALPHABET[Math.floor(Math.random() * SYNC_ALPHABET.length)];
+  }
+  return s;
+}
+
+export function isConflictFileName(basename: string): boolean {
+  return CONFLICT_FILE_RE.test(basename);
+}
 
 let _uidSeq = 1;
 export function nextUid(): string {
@@ -97,6 +126,12 @@ export function parseTaskLine(line: string): TaskNode | null {
   const st = m[2] || " ";
   node.status = st === "x" || st === "X" ? "x" : st === "-" ? "-" : " ";
   let rest = m[3];
+
+  const idm = SYNC_ID_RE.exec(rest);
+  if (idm) {
+    node.syncId = idm[1].toLowerCase();
+    rest = rest.replace(idm[0], "");
+  }
 
   FIELD_RE.lastIndex = 0;
   let fm: RegExpExecArray | null;
@@ -205,6 +240,7 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.urgent) s += " [紧急::是]";
   if (t.postponed > 0) s += ` [顺延::${t.postponed}]`;
   if (t.completedAt) s += ` ${t.status === "-" ? "❌" : "✅"} ${t.completedAt}`;
+  if (t.syncId) s += ` <!--id:${t.syncId}-->`;
   const lines = [s];
   for (const n of t.note) lines.push(`${pad}  > ${n}`);
   for (const c of t.children) lines.push(serializeTask(c, indent + 1));
@@ -354,12 +390,30 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
   activeTimer: null,
 };
 
-/** 判断任务是否覆盖指定日期（支持单日任务与 🛫 开始 ~ 📅 结束 的持续多天任务） */
-export function taskCoversDate(t: TaskNode, dateStr: string): boolean {
-  if (t.startDate && t.due && t.startDate <= t.due) {
-    return dateStr >= t.startDate && dateStr <= t.due;
+/** 纯计算：获取展示层顺延天数（未完成且过期时自动累加逾期天数，不写磁盘） */
+export function effectivePostponed(t: TaskNode, now = today()): number {
+  const base = t.postponed || 0;
+  if (t.status === " " && t.due && t.due < now) {
+    return base + overdueDays(t.due, now);
   }
-  if (t.due) return t.due === dateStr;
+  return base;
+}
+
+/** 纯计算：获取展示层有效截止日期（开启 autoPostpone 且未完成过期时映射为今天，不写磁盘） */
+export function effectiveDue(t: TaskNode, autoPostpone = true, now = today()): string | null {
+  if (autoPostpone && t.status === " " && t.due && t.due < now) {
+    return now;
+  }
+  return t.due;
+}
+
+/** 判断任务是否覆盖指定日期（支持单日任务、持续多天任务及展示层动态顺延） */
+export function taskCoversDate(t: TaskNode, dateStr: string, autoPostpone = false, now = today()): boolean {
+  const effDue = effectiveDue(t, autoPostpone, now);
+  if (t.startDate && effDue && t.startDate <= effDue) {
+    return dateStr >= t.startDate && dateStr <= effDue;
+  }
+  if (effDue) return effDue === dateStr;
   if (t.startDate) return t.startDate === dateStr;
   return false;
 }
@@ -368,7 +422,12 @@ export function priorityOf(t: TaskNode): number {
   return (t.important ? 2 : 0) + (t.urgent ? 1 : 0);
 }
 
-export function smartSort<T extends { task: TaskNode }>(rows: T[], mode: SortMode = "smart"): T[] {
+export function smartSort<T extends { task: TaskNode }>(
+  rows: T[],
+  mode: SortMode = "smart",
+  autoPostpone = true,
+  now = today()
+): T[] {
   if (mode === "manual") {
     return [...rows].sort((a, b) => {
       const sa = a.task.status === " " ? 0 : 1;
@@ -380,7 +439,8 @@ export function smartSort<T extends { task: TaskNode }>(rows: T[], mode: SortMod
     const ta = a.task, tb = b.task;
     const sa = ta.status === " " ? 0 : 1, sb = tb.status === " " ? 0 : 1;
     if (sa !== sb) return sa - sb;
-    const da = ta.due || "9999-12-31", db = tb.due || "9999-12-31";
+    const da = effectiveDue(ta, autoPostpone, now) || "9999-12-31";
+    const db = effectiveDue(tb, autoPostpone, now) || "9999-12-31";
     const pa = priorityOf(ta), pb = priorityOf(tb);
     if (mode === "time") {
       if (da !== db) return da.localeCompare(db);
@@ -420,6 +480,8 @@ const FAKE_REPEAT_NAMES = new Set(["每天", "工作日", "每个工作日", "�
 
 export class TaskStore extends Events {
   lists: ListInfo[] = [];
+  conflictFiles: ConflictFileInfo[] = [];
+  duplicateGroups: DuplicateGroupInfo[] = [];
   saveSettings: () => Promise<void> = async () => {};
   private undoStack: UndoEntry[] = [];
   private selfWriteTimestamps = new Map<string, number>();
@@ -549,7 +611,7 @@ export class TaskStore extends Events {
   async moveList(name: string, delta: number) {
     const s = this.getSettings();
     const names = this.sortLists(
-      this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder)
+      this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder && !isConflictFileName(f.basename))
     ).map((f) => f.basename);
     const orig = names.indexOf(name);
     if (orig < 0) return;
@@ -567,7 +629,7 @@ export class TaskStore extends Events {
     if (fromName === toName) return;
     const s = this.getSettings();
     const names = this.sortLists(
-      this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder)
+      this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder && !isConflictFileName(f.basename))
     ).map((f) => f.basename);
     const fromIdx = names.indexOf(fromName);
     const toIdx = names.indexOf(toName);
@@ -602,18 +664,36 @@ export class TaskStore extends Events {
     }
   }
 
-  async load(runAutoPostpone = true) {
+  async load(_runAutoPostpone = false) {
     await this.ensureFolder();
-    const files = this.sortLists(this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder));
+    const allFolderFiles = this.app.vault.getMarkdownFiles().filter((f) => f.parent?.path === this.folder);
+    const conflictFiles: ConflictFileInfo[] = [];
+    const normalFiles: TFile[] = [];
+    for (const f of allFolderFiles) {
+      if (isConflictFileName(f.basename)) {
+        conflictFiles.push({ name: f.basename, path: f.path });
+      } else {
+        normalFiles.push(f);
+      }
+    }
+    this.conflictFiles = conflictFiles;
+
+    const files = this.sortLists(normalFiles);
+    const oldIdBySync = new Map<string, string>();
     const oldIdBySig = new Map<string, string>();
     for (const l of this.lists) {
       walkTasks(l.tasks, (t) => {
+        if (t.syncId) {
+          const sk = `${l.name}|${t.syncId}`;
+          if (!oldIdBySync.has(sk)) oldIdBySync.set(sk, t.id);
+        }
         const sig = `${l.name}|${t.title}|${t.due || ""}|${t.status}`;
         if (!oldIdBySig.has(sig)) oldIdBySig.set(sig, t.id);
       });
     }
 
     const lists: ListInfo[] = [];
+    const duplicateGroups: DuplicateGroupInfo[] = [];
     for (const f of files) {
       let text = "";
       try {
@@ -628,7 +708,21 @@ export class TaskStore extends Events {
       const firstTaskIdx = bodyLines.findIndex((ln) => /^\s*-\s?(?:\[[ xX-]\]\s?)?/.test(ln));
       const preamble = firstTaskIdx > 0 ? bodyLines.slice(0, firstTaskIdx).join("\n").trim() : firstTaskIdx < 0 ? body.trim() : "";
       const tasks = parseMarkdown(firstTaskIdx >= 0 ? bodyLines.slice(firstTaskIdx).join("\n") : "");
+
+      // 自顶向下按层扫描同清单重复 syncId（父节点已重复时不重复统计其子树；完全一致副本内存中静默折叠，0 写入磁盘）
+      const listDups = this.scanDuplicatesInTree(f.basename, tasks, true);
+      duplicateGroups.push(...listDups);
+
       walkTasks(tasks, (t) => {
+        if (t.syncId) {
+          const sk = `${f.basename}|${t.syncId}`;
+          const prevSync = oldIdBySync.get(sk);
+          if (prevSync) {
+            t.id = prevSync;
+            oldIdBySync.delete(sk);
+            return;
+          }
+        }
         const sig = `${f.basename}|${t.title}|${t.due || ""}|${t.status}`;
         const prev = oldIdBySig.get(sig);
         if (prev) {
@@ -639,6 +733,7 @@ export class TaskStore extends Events {
       lists.push({ name: f.basename, path: f.path, frontmatter, preamble, tasks });
     }
     this.lists = lists;
+    this.duplicateGroups = duplicateGroups;
 
     const realNames = new Set(lists.map((l) => l.name));
     const s = this.getSettings();
@@ -652,10 +747,175 @@ export class TaskStore extends Events {
       }
       if (cleaned) void this.saveSettings();
     }
+    // v5.6: 严守启动 0 写入原则，不再在 load() 自动改写过期任务到磁盘
+  }
 
-    if (runAutoPostpone && this.getSettings().autoPostpone !== false) {
-      await this.applyAutoPostpone();
+  /** 自顶向下按层扫描重复 syncId（父节点重复时不重复统计其子树；collapseIdentical=true 时在内存中静默折叠完全一致副本） */
+  private scanDuplicatesInTree(listName: string, tasks: TaskNode[], collapseIdentical: boolean): DuplicateGroupInfo[] {
+    const groups: DuplicateGroupInfo[] = [];
+    const scanLevel = (arr: TaskNode[]) => {
+      const bySid = new Map<string, TaskNode[]>();
+      for (const t of arr) {
+        if (t.syncId) {
+          const list = bySid.get(t.syncId) || [];
+          list.push(t);
+          bySid.set(t.syncId, list);
+        }
+      }
+      const duplicatedSids = new Set<string>();
+      for (const [sid, grp] of bySid) {
+        if (grp.length < 2) continue;
+        duplicatedSids.add(sid);
+        const firstSer = serializeTask(grp[0]);
+        const identical = grp.every((item) => serializeTask(item) === firstSer);
+        groups.push({
+          listName,
+          syncId: sid,
+          title: grp[0].title,
+          count: grp.length,
+          identical,
+        });
+        if (identical && collapseIdentical) {
+          for (let i = 1; i < grp.length; i++) {
+            const idx = arr.indexOf(grp[i]);
+            if (idx >= 0) arr.splice(idx, 1);
+          }
+        }
+      }
+      for (const t of arr) {
+        // 已作为重复父节点登记的，不再重复展开统计其子树，避免 1 个父任务带 N 个子任务被计成 N+1 组
+        if (t.syncId && duplicatedSids.has(t.syncId)) continue;
+        if (t.children.length) scanLevel(t.children);
+      }
+    };
+    scanLevel(tasks);
+    return groups;
+  }
+
+  /** 将同 syncId 的两条分裂任务智能合并为一条（显式保留 a.id，防止运行时 ID 被覆盖导致误删） */
+  private mergeTwoTasks(a: TaskNode, b: TaskNode): TaskNode {
+    const rank = (st: TaskStatus) => (st === "x" ? 2 : st === "-" ? 1 : 0);
+    const primary = rank(b.status) > rank(a.status) ? b : a;
+    const secondary = primary === a ? b : a;
+
+    const pickLater = (x: string | null, y: string | null): string | null => {
+      if (x && y) return x >= y ? x : y;
+      return x || y;
+    };
+    const pickEarlier = (x: string | null, y: string | null): string | null => {
+      if (x && y) return x <= y ? x : y;
+      return x || y;
+    };
+
+    const mergedNote: string[] = [];
+    for (const line of [...primary.note, ...secondary.note]) {
+      if (!mergedNote.includes(line)) mergedNote.push(line);
     }
+    const mergedTags = [...new Set([...(primary.tags || []), ...(secondary.tags || [])])];
+
+    const mergedChildren: TaskNode[] = [];
+    const childByKey = new Map<string, TaskNode>();
+    for (const c of [...primary.children, ...secondary.children]) {
+      const key = c.syncId ? `id:${c.syncId}` : `t:${c.title}`;
+      const existing = childByKey.get(key);
+      if (!existing) {
+        childByKey.set(key, c);
+        mergedChildren.push(c);
+      } else {
+        const mergedC = this.mergeTwoTasks(existing, c);
+        const idx = mergedChildren.indexOf(existing);
+        if (idx >= 0) mergedChildren[idx] = mergedC;
+        childByKey.set(key, mergedC);
+      }
+    }
+
+    const tgtA = primary.targetMinutes || 0;
+    const tgtB = secondary.targetMinutes || 0;
+    const mergedTarget = Math.max(tgtA, tgtB) > 0 ? Math.max(tgtA, tgtB) : null;
+
+    return {
+      ...primary,
+      id: a.id,
+      title: primary.title || secondary.title,
+      startDate: pickEarlier(primary.startDate, secondary.startDate),
+      due: pickLater(primary.due, secondary.due),
+      time: primary.time || secondary.time,
+      repeat: primary.repeat || secondary.repeat,
+      important: primary.important || secondary.important,
+      urgent: primary.urgent || secondary.urgent,
+      completedAt: primary.status !== " " ? pickLater(primary.completedAt, secondary.completedAt) : null,
+      postponed: Math.max(primary.postponed || 0, secondary.postponed || 0),
+      tags: mergedTags,
+      note: mergedNote,
+      timerEnabled: primary.timerEnabled || secondary.timerEnabled || !!mergedTarget,
+      targetMinutes: mergedTarget,
+      children: mergedChildren,
+      syncId: primary.syncId || secondary.syncId,
+    };
+  }
+
+  /** 自顶向下按层递归合并重复 syncId，绝不操作陈旧引用、绝不误删已合并子任务 */
+  private mergeDuplicatesInTree(tasks: TaskNode[]): number {
+    let removed = 0;
+    const mergeLevel = (arr: TaskNode[]) => {
+      const seen = new Map<string, TaskNode>();
+      for (let i = 0; i < arr.length; i++) {
+        const cur = arr[i];
+        if (!cur.syncId) continue;
+        const first = seen.get(cur.syncId);
+        if (!first) {
+          seen.set(cur.syncId, cur);
+        } else {
+          const combined = this.mergeTwoTasks(first, cur);
+          Object.assign(first, combined);
+          arr.splice(i, 1);
+          i--;
+          removed++;
+        }
+      }
+      for (const t of arr) {
+        if (t.children.length) mergeLevel(t.children);
+      }
+    };
+    mergeLevel(tasks);
+    return removed;
+  }
+
+  /** 一键智能合并所有检测到的同步重复任务（基于原始磁盘文本保存撤销快照，支持完整一步撤销） */
+  async mergeDuplicates(): Promise<number> {
+    if (!this.duplicateGroups.length) return 0;
+    const affectedNames = new Set(this.duplicateGroups.map((g) => g.listName));
+    const affectedLists = this.lists.filter((l) => affectedNames.has(l.name));
+    if (!affectedLists.length) return 0;
+
+    // 先从磁盘读取真实原始内容构建撤销快照，确保即使内存中已静默折叠的副本也能精确还原
+    const rawSnapshots: { path: string; name: string; content: string }[] = [];
+    const rawTexts = new Map<string, string>();
+    for (const l of affectedLists) {
+      const file = this.app.vault.getAbstractFileByPath(l.path);
+      const rawText = file instanceof TFile ? await this.app.vault.read(file) : this.formatListFile(l);
+      rawTexts.set(l.path, rawText);
+      rawSnapshots.push({ path: l.path, name: l.name, content: rawText });
+    }
+    this.undoStack.push({ label: "合并同步重复任务", snapshots: rawSnapshots });
+    if (this.undoStack.length > 30) this.undoStack.shift();
+
+    let mergedRemoved = 0;
+    for (const l of affectedLists) {
+      const rawText = rawTexts.get(l.path) || "";
+      const { body: afterFm } = splitFrontmatter(rawText);
+      const body = afterFm.replace(/^\s*#.*\r?\n?/, "");
+      const bodyLines = body.split(/\r?\n/);
+      const firstTaskIdx = bodyLines.findIndex((ln) => /^\s*-\s?(?:\[[ xX-]\]\s?)?/.test(ln));
+      l.tasks = parseMarkdown(firstTaskIdx >= 0 ? bodyLines.slice(firstTaskIdx).join("\n") : "");
+
+      mergedRemoved += this.mergeDuplicatesInTree(l.tasks);
+      await this.persist(l, false);
+    }
+
+    await this.load(false);
+    this.trigger("update");
+    return mergedRemoved;
   }
 
   async applyAutoPostpone(): Promise<number> {
@@ -724,6 +984,12 @@ export class TaskStore extends Events {
     const file = this.app.vault.getAbstractFileByPath(list.path);
     if (file instanceof TFile) await this.app.vault.modify(file, text);
     else await this.app.vault.create(list.path, text);
+    // 写入后同步刷新该清单的 duplicateGroups，避免内存中已折叠的完全一致副本落盘清理后横幅残留
+    const remaining = this.scanDuplicatesInTree(list.name, list.tasks, false);
+    this.duplicateGroups = [
+      ...this.duplicateGroups.filter((g) => g.listName !== list.name),
+      ...remaining,
+    ];
     if (emit) this.trigger("update");
   }
 
@@ -821,6 +1087,7 @@ export class TaskStore extends Events {
       completedAt: stVal !== " " ? (defaults?.completedAt || resolvedDue || today()) : null,
       tags: mergedTags,
       note: defaults?.note ? [...defaults.note] : [],
+      syncId: genSyncId(),
     };
     this.pushUndo(`添加「${node.title}」`, [list]);
     if (parentId) {
@@ -853,6 +1120,7 @@ export class TaskStore extends Events {
       delete patch.title;
     }
     Object.assign(t, patch);
+    if (!t.syncId) t.syncId = genSyncId();
     await this.persist(hit.list, emit);
   }
 
@@ -870,11 +1138,16 @@ export class TaskStore extends Events {
       if (this.isTaskTiming(t.id, hit.list.name, t.title)) {
         await this.pauseTimer(false);
       }
+      if (this.getSettings().autoPostpone !== false && t.due && t.due < now) {
+        t.postponed = effectivePostponed(t, now);
+        t.due = now;
+      }
       t.status = fail ? "-" : "x";
       t.completedAt = now;
       if (!fail && !t.due) {
         t.due = now;
       }
+      if (!t.syncId) t.syncId = genSyncId();
       if (!fail && t.repeat) {
         this.spawnNextRepeatIfNeeded(hit.list, t);
       }
@@ -902,6 +1175,7 @@ export class TaskStore extends Events {
       t.postponed = 0;
     }
     t.due = dateStr;
+    if (!t.syncId) t.syncId = genSyncId();
     await this.persist(hit.list);
   }
 
@@ -916,6 +1190,7 @@ export class TaskStore extends Events {
     this.pushUndo(target === hit.list ? `调整「${hit.task.title}」顺序` : `移动「${hit.task.title}」到「${targetName}」`, [hit.list, target]);
     const detached = detachTask(hit.list.tasks, id);
     if (!detached) return null;
+    if (!detached.syncId) detached.syncId = genSyncId();
 
     if (beforeTaskId) {
       const idx = target.tasks.findIndex((x) => x.id === beforeTaskId);
@@ -961,6 +1236,7 @@ export class TaskStore extends Events {
       tags: [...(t.tags || [])],
       note: [...t.note],
       children: t.children.map(cloneSub),
+      syncId: genSyncId(),
     };
     const idx = siblings.indexOf(t);
     if (idx >= 0) siblings.splice(idx + 1, 0, copy);
@@ -979,9 +1255,14 @@ export class TaskStore extends Events {
       if (this.isTaskTiming(h.task.id, h.list.name, h.task.title)) {
         await this.pauseTimer(false);
       }
+      if (this.getSettings().autoPostpone !== false && h.task.due && h.task.due < now) {
+        h.task.postponed = effectivePostponed(h.task, now);
+        h.task.due = now;
+      }
       h.task.status = "x";
       h.task.completedAt = now;
       if (!h.task.due) h.task.due = now;
+      if (!h.task.syncId) h.task.syncId = genSyncId();
       if (h.task.repeat) this.spawnNextRepeatIfNeeded(h.list, h.task);
     }
     for (const l of affected) await this.persist(l, false);
@@ -1000,6 +1281,7 @@ export class TaskStore extends Events {
       if (t.due && dateStr > t.due) t.postponed = (t.postponed || 0) + Math.max(0, diffDays(t.due, dateStr));
       else if (!t.due || dateStr <= now || (t.due && dateStr <= t.due)) t.postponed = 0;
       t.due = dateStr;
+      if (!t.syncId) t.syncId = genSyncId();
     }
     for (const l of affected) await this.persist(l, false);
     this.trigger("update");
@@ -1015,7 +1297,10 @@ export class TaskStore extends Events {
     this.pushUndo(`批量移动 ${hits.length} 条到「${targetName}」`, affected);
     for (const h of hits) {
       const d = detachTask(h.list.tasks, h.task.id);
-      if (d) target.tasks.push(d);
+      if (d) {
+        if (!d.syncId) d.syncId = genSyncId();
+        target.tasks.push(d);
+      }
     }
     for (const l of affected) await this.persist(l, false);
     this.trigger("update");

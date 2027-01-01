@@ -209,12 +209,12 @@ class ShixuSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("到期未完成自动顺延")
-      .setDesc("打开及午夜跨天时自动把过期未完成的事项顺延到今天，并累计“已顺延 N 天”")
+      .setDesc("展示层自动顺延到今天并累计“已顺延 N 天”，仅在操作任务时写回文件（启动与跨天 0 写入，避免多端同步冲突）")
       .addToggle((t) => {
         t.setValue(this.plugin.settings.autoPostpone !== false);
         t.onChange((v) => {
           this.plugin.settings.autoPostpone = v;
-          void this.plugin.saveSettings();
+          void this.plugin.saveSettings().then(() => this.plugin.store.trigger("update"));
         });
       });
 
