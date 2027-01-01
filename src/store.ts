@@ -19,6 +19,8 @@ export interface TaskNode {
   postponed: number;
   tags: string[];
   note: string[];
+  timerEnabled: boolean;
+  targetMinutes: number | null;
   children: TaskNode[];
   id: string;
 }
@@ -42,6 +44,8 @@ export interface AddTaskDefaults {
   note?: string[];
   status?: TaskStatus;
   completedAt?: string | null;
+  timerEnabled?: boolean;
+  targetMinutes?: number | null;
 }
 
 interface UndoEntry {
@@ -71,6 +75,8 @@ export function blankNode(): TaskNode {
     postponed: 0,
     tags: [],
     note: [],
+    timerEnabled: false,
+    targetMinutes: null,
     children: [],
     id: nextUid(),
   };
@@ -128,6 +134,23 @@ export function parseTaskLine(line: string): TaskNode | null {
     rest = rest.replace(tm[0], "");
   }
 
+  const durM = /⏱️?\s*(\d+(?:\.\d+)?)\s*(h|hr|hrs|小时|m|min|mins|分钟)?\b/i.exec(rest);
+  if (durM) {
+    const val = Number(durM[1]);
+    const unit = (durM[2] || "m").toLowerCase();
+    const mins = unit === "h" || unit === "hr" || unit === "hrs" || unit === "小时"
+      ? Math.round(val * 60)
+      : Math.round(val);
+    node.timerEnabled = true;
+    if (Number.isFinite(mins) && mins > 0 && mins <= 1440) {
+      node.targetMinutes = mins;
+    }
+    rest = rest.replace(durM[0], "");
+  } else if (/⏱️?/.test(rest)) {
+    node.timerEnabled = true;
+    rest = rest.replace(/⏱️?/, "");
+  }
+
   const rmStd = /🔁\s*(every\s+(?:\d+\s+)?(?:day|weekday|week|month|year)s?)\b/i.exec(rest);
   if (rmStd) {
     node.repeat = rmStd[1].trim().toLowerCase();
@@ -175,6 +198,8 @@ export function serializeTask(t: TaskNode, indent = 0): string {
   if (t.startDate) s += ` 🛫 ${t.startDate}`;
   if (t.due) s += ` 📅 ${t.due}`;
   if (t.time) s += ` ⏰ ${t.time}`;
+  if (t.targetMinutes && t.targetMinutes > 0) s += ` ⏱️ ${t.targetMinutes}m`;
+  else if (t.timerEnabled) s += " ⏱️";
   if (t.repeat) s += ` 🔁 ${t.repeat}`;
   if (t.important) s += " [重要::是]";
   if (t.urgent) s += " [紧急::是]";
@@ -276,6 +301,24 @@ export function findSiblingsOf(tasks: TaskNode[], target: TaskNode): TaskNode[] 
   return null;
 }
 
+export interface TimerDailyEntry {
+  taskKey: string;
+  title: string;
+  listName: string;
+  seconds: number;
+  targetMinutes?: number | null;
+}
+
+export interface ActiveTimerState {
+  taskId: string;
+  taskKey: string;
+  title: string;
+  listName: string;
+  targetMinutes: number | null;
+  startedAt: number;
+  date: string;
+}
+
 export interface ShixuSettings {
   folder: string;
   memoFolder: string;
@@ -289,6 +332,8 @@ export interface ShixuSettings {
   listIcons: Record<string, string>;
   boardLayout: BoardLayout;
   daySpan: 1 | 3 | 7;
+  timerLogs: Record<string, TimerDailyEntry[]>;
+  activeTimer: ActiveTimerState | null;
 }
 
 export const DEFAULT_LIST_ORDER = ["项目", "事业", "passion项目", "精进", "desert", "free", "投资计划", "家庭生活"];
@@ -305,6 +350,8 @@ export const DEFAULT_SETTINGS: ShixuSettings = {
   listIcons: {},
   boardLayout: "list",
   daySpan: 3,
+  timerLogs: {},
+  activeTimer: null,
 };
 
 /** 判断任务是否覆盖指定日期（支持单日任务与 🛫 开始 ~ 📅 结束 的持续多天任务） */
@@ -757,17 +804,21 @@ export class TaskStore extends Events {
     const finalStart = startVal && dueVal && startVal > dueVal ? dueVal : startVal;
     const finalDue = startVal && dueVal && startVal > dueVal ? startVal : dueVal;
     const stVal: TaskStatus = defaults?.status || " ";
+    const resolvedDue = stVal === "x" && !finalDue ? today() : finalDue;
+    const targetMins = p.targetMinutes ?? defaults?.targetMinutes ?? null;
     const node: TaskNode = {
       ...blankNode(),
       title: p.title,
       status: stVal,
       startDate: finalStart,
-      due: finalDue,
+      due: resolvedDue,
       time: p.time ?? defaults?.time ?? null,
+      timerEnabled: !!(defaults?.timerEnabled || (targetMins && targetMins > 0)),
+      targetMinutes: targetMins && targetMins > 0 ? targetMins : null,
       repeat: p.repeat ?? defaults?.repeat ?? null,
       important: p.important || !!defaults?.important,
       urgent: p.urgent || !!defaults?.urgent,
-      completedAt: stVal !== " " ? (defaults?.completedAt || finalDue || today()) : null,
+      completedAt: stVal !== " " ? (defaults?.completedAt || resolvedDue || today()) : null,
       tags: mergedTags,
       note: defaults?.note ? [...defaults.note] : [],
     };
@@ -815,8 +866,15 @@ export class TaskStore extends Events {
       t.status = " ";
       t.completedAt = null;
     } else {
+      const now = today();
+      if (this.isTaskTiming(t.id, hit.list.name, t.title)) {
+        await this.pauseTimer(false);
+      }
       t.status = fail ? "-" : "x";
-      t.completedAt = today();
+      t.completedAt = now;
+      if (!fail && !t.due) {
+        t.due = now;
+      }
       if (!fail && t.repeat) {
         this.spawnNextRepeatIfNeeded(hit.list, t);
       }
@@ -895,6 +953,8 @@ export class TaskStore extends Events {
       title: t.title,
       due: next,
       time: t.time,
+      timerEnabled: t.timerEnabled || !!(t.targetMinutes && t.targetMinutes > 0),
+      targetMinutes: t.targetMinutes,
       repeat: t.repeat,
       important: t.important,
       urgent: t.urgent,
@@ -916,8 +976,12 @@ export class TaskStore extends Events {
     this.pushUndo(`批量完成 ${hits.length} 条事项`, affected);
     const now = today();
     for (const h of hits) {
+      if (this.isTaskTiming(h.task.id, h.list.name, h.task.title)) {
+        await this.pauseTimer(false);
+      }
       h.task.status = "x";
       h.task.completedAt = now;
+      if (!h.task.due) h.task.due = now;
       if (h.task.repeat) this.spawnNextRepeatIfNeeded(h.list, h.task);
     }
     for (const l of affected) await this.persist(l, false);
@@ -967,5 +1031,149 @@ export class TaskStore extends Events {
     for (const l of affected) await this.persist(l, false);
     this.trigger("update");
     return hits.length;
+  }
+
+  // ---------- 任务计时器（开始 / 暂停 / 切换自动停止 / 按天持久化统计） ----------
+
+  taskTimerKey(listName: string, title: string): string {
+    return `${listName}::${title.trim()}`;
+  }
+
+  getActiveTimer(): ActiveTimerState | null {
+    return this.getSettings().activeTimer || null;
+  }
+
+  getTimerLogs(): Record<string, TimerDailyEntry[]> {
+    const st = this.getSettings();
+    if (!st.timerLogs) st.timerLogs = {};
+    return st.timerLogs;
+  }
+
+  isTaskTiming(taskId: string, listName?: string, title?: string): boolean {
+    const act = this.getActiveTimer();
+    if (!act) return false;
+    if (act.taskId === taskId) return true;
+    if (listName && title && act.taskKey === this.taskTimerKey(listName, title)) return true;
+    return false;
+  }
+
+  getActiveElapsedSeconds(nowMs = Date.now()): number {
+    const act = this.getActiveTimer();
+    if (!act) return 0;
+    return Math.max(0, Math.floor((nowMs - act.startedAt) / 1000));
+  }
+
+  getTaskLoggedSeconds(dateStr: string, listName: string, title: string, nowMs = Date.now()): number {
+    const key = this.taskTimerKey(listName, title);
+    const logs = this.getTimerLogs()[dateStr] || [];
+    let total = 0;
+    for (const entry of logs) {
+      if (entry.taskKey === key) total += entry.seconds;
+    }
+    const act = this.getActiveTimer();
+    if (act && act.taskKey === key && (act.date === dateStr || today() === dateStr)) {
+      total += this.getActiveElapsedSeconds(nowMs);
+    }
+    return total;
+  }
+
+  hasTaskAnyTimerHistory(listName: string, title: string): boolean {
+    const key = this.taskTimerKey(listName, title);
+    const logs = this.getTimerLogs();
+    for (const dateKey of Object.keys(logs)) {
+      const entries = logs[dateKey];
+      if (entries && entries.some((e) => e.taskKey === key && e.seconds > 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  getTotalLoggedSeconds(dateStr: string, nowMs = Date.now()): number {
+    const logs = this.getTimerLogs()[dateStr] || [];
+    let total = 0;
+    for (const entry of logs) total += entry.seconds;
+    const act = this.getActiveTimer();
+    if (act && (act.date === dateStr || today() === dateStr)) {
+      total += this.getActiveElapsedSeconds(nowMs);
+    }
+    return total;
+  }
+
+  private commitSecondsToLog(dateStr: string, listName: string, title: string, seconds: number, targetMinutes: number | null) {
+    if (seconds <= 0) return;
+    const logs = this.getTimerLogs();
+    if (!logs[dateStr]) logs[dateStr] = [];
+    const key = this.taskTimerKey(listName, title);
+    const existing = logs[dateStr].find((e) => e.taskKey === key);
+    if (existing) {
+      existing.seconds += seconds;
+      existing.title = title;
+      existing.listName = listName;
+      if (targetMinutes && targetMinutes > 0) existing.targetMinutes = targetMinutes;
+    } else {
+      logs[dateStr].push({
+        taskKey: key,
+        title,
+        listName,
+        seconds,
+        targetMinutes: targetMinutes && targetMinutes > 0 ? targetMinutes : null,
+      });
+    }
+  }
+
+  async pauseTimer(emit = true, nowMs = Date.now()): Promise<number> {
+    const st = this.getSettings();
+    const act = st.activeTimer;
+    if (!act) return 0;
+    const elapsed = Math.max(0, Math.floor((nowMs - act.startedAt) / 1000));
+    const logDate = today();
+    this.commitSecondsToLog(logDate, act.listName, act.title, elapsed, act.targetMinutes);
+    st.activeTimer = null;
+    if (this.saveSettings) await this.saveSettings();
+    if (emit) this.trigger("update");
+    return elapsed;
+  }
+
+  async startTimer(taskId: string, nowMs = Date.now()): Promise<boolean> {
+    const hit = this.find(taskId);
+    if (!hit) return false;
+    const st = this.getSettings();
+    const key = this.taskTimerKey(hit.list.name, hit.task.title);
+    if (st.activeTimer && st.activeTimer.taskKey === key) {
+      return true;
+    }
+    if (st.activeTimer) {
+      await this.pauseTimer(false, nowMs);
+    }
+    st.activeTimer = {
+      taskId: hit.task.id,
+      taskKey: key,
+      title: hit.task.title,
+      listName: hit.list.name,
+      targetMinutes: hit.task.targetMinutes ?? null,
+      startedAt: nowMs,
+      date: today(),
+    };
+    if (this.saveSettings) await this.saveSettings();
+    this.trigger("update");
+    return true;
+  }
+
+  async toggleTimer(taskId: string, nowMs = Date.now()): Promise<"started" | "paused" | "none"> {
+    const hit = this.find(taskId);
+    if (!hit) return "none";
+    if (this.isTaskTiming(hit.task.id, hit.list.name, hit.task.title)) {
+      await this.pauseTimer(true, nowMs);
+      return "paused";
+    }
+    await this.startTimer(taskId, nowMs);
+    return "started";
+  }
+
+  async addManualTimerSeconds(listName: string, title: string, seconds: number, dateStr = today(), targetMinutes: number | null = null) {
+    this.commitSecondsToLog(dateStr, listName, title, Math.max(0, Math.floor(seconds)), targetMinutes);
+    if (this.saveSettings) await this.saveSettings();
+    this.trigger("update");
   }
 }

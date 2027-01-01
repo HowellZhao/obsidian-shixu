@@ -1,6 +1,6 @@
 // 统计与复盘仪表盘 v3.2：KPI 四联卡（含周环比与近30天日均）+ 14/30天趋势切换 + 四象限分布 + 清单进度 + 本周已完成流水 + 一键复制日报/周报/月报 + 历史归档
 import { Notice, setIcon } from "obsidian";
-import { WEEKDAYS, addDays, fmtDate, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
+import { WEEKDAYS, addDays, fmtDate, fmtDuration, fmtMinutesHuman, fmtTargetMinutes, overdueDays, pad, parseDate, parseDateOrToday, today } from "./dates";
 import { TaskNode, TaskStore } from "./store";
 
 export function buildDailyMarkdownReport(store: TaskStore): string {
@@ -360,6 +360,354 @@ export function renderStatsView(
         const row = itemsBox.createDiv("sx-done-log-row");
         row.createSpan("sx-done-log-check c-" + store.colorOf(it.list)).setText("✓");
         row.createSpan("sx-done-log-title").setText(it.task.title);
+      }
+    }
+  }
+}
+
+export function buildTimerMarkdownReport(store: TaskStore, rangeDays = 7): string {
+  const now = today();
+  const nowDate = parseDateOrToday(now);
+  const dates: string[] = [];
+  for (let i = rangeDays - 1; i >= 0; i--) {
+    dates.push(fmtDate(addDays(nowDate, -i)));
+  }
+  let totalSec = 0;
+  const byTask = new Map<string, { title: string; listName: string; seconds: number; days: number; targetMinutes: number | null }>();
+  const dayLines: string[] = [];
+  const logs = store.getTimerLogs();
+  const act = store.getActiveTimer();
+
+  for (const d of [...dates].reverse()) {
+    const entries = [...(logs[d] || [])];
+    const mapDay = new Map<string, { title: string; listName: string; seconds: number; targetMinutes: number | null }>();
+    for (const e of entries) {
+      mapDay.set(e.taskKey, { title: e.title, listName: e.listName, seconds: e.seconds, targetMinutes: e.targetMinutes ?? null });
+    }
+    if (act && (act.date === d || now === d)) {
+      const live = store.getActiveElapsedSeconds();
+      const prev = mapDay.get(act.taskKey);
+      if (prev) prev.seconds += live;
+      else if (live > 0) mapDay.set(act.taskKey, { title: act.title, listName: act.listName, seconds: live, targetMinutes: act.targetMinutes });
+    }
+    const dayArr = [...mapDay.entries()].filter(([, v]) => v.seconds > 0).sort((a, b) => b[1].seconds - a[1].seconds);
+    if (!dayArr.length) continue;
+    const dayTotal = dayArr.reduce((acc, [, v]) => acc + v.seconds, 0);
+    totalSec += dayTotal;
+    dayLines.push(`- **${d}**（共 ${fmtMinutesHuman(dayTotal)}）：` + dayArr.map(([, v]) => `${v.title} ${fmtMinutesHuman(v.seconds)}`).join(" · "));
+    for (const [key, v] of dayArr) {
+      const prev = byTask.get(key);
+      if (prev) {
+        prev.seconds += v.seconds;
+        prev.days += 1;
+        if (v.targetMinutes) prev.targetMinutes = v.targetMinutes;
+      } else {
+        byTask.set(key, { title: v.title, listName: v.listName, seconds: v.seconds, days: 1, targetMinutes: v.targetMinutes });
+      }
+    }
+  }
+
+  const lines: string[] = [
+    `## ⏱️ 时序计时统计（近 ${rangeDays} 天，截至 ${now}）`,
+    "",
+    `- 累计专注：**${fmtMinutesHuman(totalSec)}**`,
+    `- 今日专注：**${fmtMinutesHuman(store.getTotalLoggedSeconds(now))}**`,
+    "",
+  ];
+  if (byTask.size) {
+    lines.push("### 各任务累计时长");
+    for (const item of [...byTask.values()].sort((a, b) => b.seconds - a.seconds)) {
+      const tgt = item.targetMinutes ? `（每日目标 ${fmtTargetMinutes(item.targetMinutes)}）` : "";
+      lines.push(`- [${item.listName}] ${item.title}${tgt}：**${fmtMinutesHuman(item.seconds)}**（活跃 ${item.days} 天）`);
+    }
+    lines.push("");
+  }
+  if (dayLines.length) {
+    lines.push("### 每日计时记录");
+    lines.push(...dayLines);
+  } else {
+    lines.push("暂无计时记录。");
+  }
+  return lines.join("\n");
+}
+
+export function renderTimerStatsView(
+  container: HTMLElement,
+  store: TaskStore,
+  rangeDays: 7 | 14 | 30,
+  onRangeChange: (d: 7 | 14 | 30) => void,
+  onOpenTask: (taskId: string) => void
+) {
+  const now = today();
+  const nowDate = parseDateOrToday(now);
+  const dates: string[] = [];
+  for (let i = rangeDays - 1; i >= 0; i--) {
+    dates.push(fmtDate(addDays(nowDate, -i)));
+  }
+
+  const logs = store.getTimerLogs();
+  const act = store.getActiveTimer();
+
+  // 收集所有带计时目标的活跃任务，以及近 rangeDays 天内有计时记录的任务
+  interface TaskTimerSummary {
+    key: string;
+    title: string;
+    listName: string;
+    taskId: string | null;
+    targetMinutes: number | null;
+    todaySec: number;
+    rangeSec: number;
+    activeDays: number;
+    isRunning: boolean;
+  }
+
+  const taskMap = new Map<string, TaskTimerSummary>();
+  for (const l of store.lists) {
+    for (const t of l.tasks) {
+      if (t.status === " " && (t.timerEnabled || (t.targetMinutes && t.targetMinutes > 0) || store.isTaskTiming(t.id, l.name, t.title))) {
+        const key = store.taskTimerKey(l.name, t.title);
+        if (!taskMap.has(key)) {
+          taskMap.set(key, {
+            key,
+            title: t.title,
+            listName: l.name,
+            taskId: t.id,
+            targetMinutes: t.targetMinutes ?? null,
+            todaySec: store.getTaskLoggedSeconds(now, l.name, t.title),
+            rangeSec: 0,
+            activeDays: 0,
+            isRunning: store.isTaskTiming(t.id, l.name, t.title),
+          });
+        }
+      }
+    }
+  }
+
+  const dailyTotals: { date: string; seconds: number; entries: { key: string; title: string; listName: string; seconds: number; targetMinutes: number | null }[] }[] = [];
+  let rangeTotalSec = 0;
+  let activeDaysCount = 0;
+  let goalHitDays = 0;
+
+  for (const d of dates) {
+    const dayMap = new Map<string, { title: string; listName: string; seconds: number; targetMinutes: number | null }>();
+    for (const e of logs[d] || []) {
+      dayMap.set(e.taskKey, { title: e.title, listName: e.listName, seconds: e.seconds, targetMinutes: e.targetMinutes ?? null });
+    }
+    if (act && (act.date === d || now === d)) {
+      const live = store.getActiveElapsedSeconds();
+      const prev = dayMap.get(act.taskKey);
+      if (prev) prev.seconds += live;
+      else dayMap.set(act.taskKey, { title: act.title, listName: act.listName, seconds: live, targetMinutes: act.targetMinutes });
+    }
+
+    const entries = [...dayMap.entries()]
+      .map(([key, v]) => ({ key, ...v }))
+      .filter((x) => x.seconds > 0)
+      .sort((a, b) => b.seconds - a.seconds);
+
+    const daySec = entries.reduce((acc, x) => acc + x.seconds, 0);
+    dailyTotals.push({ date: d, seconds: daySec, entries });
+    rangeTotalSec += daySec;
+    if (daySec > 0) activeDaysCount++;
+
+    const hitAnyGoal = entries.some((x) => x.targetMinutes && x.targetMinutes > 0 && x.seconds >= x.targetMinutes * 60);
+    if (hitAnyGoal) goalHitDays++;
+
+    for (const e of entries) {
+      let item = taskMap.get(e.key);
+      if (!item) {
+        const liveHit = store.lists
+          .find((l) => l.name === e.listName)
+          ?.tasks.find((t) => t.title.trim() === e.title.trim() && t.status === " ");
+        item = {
+          key: e.key,
+          title: e.title,
+          listName: e.listName,
+          taskId: liveHit ? liveHit.id : null,
+          targetMinutes: liveHit?.targetMinutes ?? e.targetMinutes ?? null,
+          todaySec: store.getTaskLoggedSeconds(now, e.listName, e.title),
+          rangeSec: 0,
+          activeDays: 0,
+          isRunning: liveHit ? store.isTaskTiming(liveHit.id, e.listName, e.title) : (act?.taskKey === e.key),
+        };
+        taskMap.set(e.key, item);
+      }
+      item.rangeSec += e.seconds;
+      item.activeDays += 1;
+      if (!item.targetMinutes && e.targetMinutes) item.targetMinutes = e.targetMinutes;
+    }
+  }
+
+  const todayTotalSec = store.getTotalLoggedSeconds(now);
+  const avgSec = activeDaysCount > 0 ? Math.round(rangeTotalSec / activeDaysCount) : 0;
+  const timedTasks = [...taskMap.values()].sort((a, b) => {
+    if (a.isRunning !== b.isRunning) return a.isRunning ? -1 : 1;
+    if (a.todaySec !== b.todaySec) return b.todaySec - a.todaySec;
+    return b.rangeSec - a.rangeSec;
+  });
+  const tasksWithTarget = timedTasks.filter((t) => t.targetMinutes && t.targetMinutes > 0);
+  const todayTargetsHit = tasksWithTarget.filter((t) => t.todaySec >= (t.targetMinutes || 0) * 60).length;
+
+  const wrap = container.createDiv("sx-stats sx-timer-stats");
+
+  // 顶部工具栏：范围切换 + 复制报表
+  const topBar = wrap.createDiv("sx-stats-actions");
+  const rangeSeg = topBar.createDiv("sx-seg");
+  const ranges: (7 | 14 | 30)[] = [7, 14, 30];
+  for (const r of ranges) {
+    const rb = rangeSeg.createEl("button", { cls: "sx-seg-btn" + (rangeDays === r ? " is-active" : ""), text: `近${r}天` });
+    rb.addEventListener("click", () => onRangeChange(r));
+  }
+
+  const copyBtn = topBar.createEl("button", { cls: "sx-btn" });
+  setIcon(copyBtn.createSpan("sx-btn-ic"), "copy");
+  copyBtn.createSpan().setText("复制计时报表");
+  copyBtn.addEventListener("click", () => {
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(buildTimerMarkdownReport(store, rangeDays));
+        new Notice("已复制计时统计报表");
+      } catch {
+        new Notice("复制失败，请检查剪贴板权限");
+      }
+    })();
+  });
+
+  // 1. 2x2 KPI 四联卡
+  const kpi = wrap.createDiv("sx-kpi-grid");
+  const addKpi = (val: string, label: string, sub: string, cls = "", liveKey?: string) => {
+    const c = kpi.createDiv(`sx-kpi-card ${cls}`);
+    const vEl = c.createDiv("sx-kpi-val");
+    vEl.setText(val);
+    if (liveKey) vEl.dataset.timerLive = liveKey;
+    c.createDiv("sx-kpi-label").setText(label);
+    if (sub) c.createDiv("sx-kpi-sub").setText(sub);
+  };
+  addKpi(
+    fmtMinutesHuman(todayTotalSec),
+    "今日累计专注",
+    act ? `正在计时：${act.title}` : "点击任意任务即可开始计时",
+    act ? "is-accent" : "",
+    "today-total"
+  );
+  addKpi(
+    fmtMinutesHuman(rangeTotalSec),
+    `近 ${rangeDays} 天累计`,
+    `活跃 ${activeDaysCount} 天`,
+    ""
+  );
+  addKpi(
+    fmtMinutesHuman(avgSec),
+    "活跃日均时长",
+    activeDaysCount ? `按近 ${rangeDays} 天活跃日计算` : "暂无活跃记录",
+    ""
+  );
+  addKpi(
+    tasksWithTarget.length ? `${todayTargetsHit}/${tasksWithTarget.length}` : `${goalHitDays} 天`,
+    tasksWithTarget.length ? "今日目标达标" : "目标达标天数",
+    tasksWithTarget.length ? `近 ${rangeDays} 天共 ${goalHitDays} 天达标` : "为任务设置每日目标可追踪达标",
+    todayTargetsHit > 0 && todayTargetsHit === tasksWithTarget.length && tasksWithTarget.length > 0 ? "is-done" : ""
+  );
+
+  // 2. 每日专注时长柱状图
+  const trendCard = wrap.createDiv("sx-stats-card");
+  trendCard.createDiv("sx-stats-card-title").setText(`每日专注时长趋势（近 ${rangeDays} 天）`);
+  const maxDaySec = Math.max(60, ...dailyTotals.map((d) => d.seconds));
+  const bars = trendCard.createDiv("sx-trend-bars" + (rangeDays === 30 ? " is-dense" : ""));
+  for (let i = 0; i < dailyTotals.length; i++) {
+    const item = dailyTotals[i];
+    const col = bars.createDiv("sx-trend-col" + (item.date === now ? " is-today" : ""));
+    const labelStr = item.seconds > 0 ? fmtMinutesHuman(item.seconds) : "";
+    col.title = `${item.date}：${fmtMinutesHuman(item.seconds)}`;
+    const barWrap = col.createDiv("sx-trend-bar-wrap");
+    const fill = barWrap.createDiv("sx-trend-bar sx-timer-bar-fill" + (item.seconds === 0 ? " is-zero" : ""));
+    fill.style.height = item.seconds > 0 ? `${Math.max(10, Math.round((item.seconds / maxDaySec) * 100))}%` : "4px";
+    if (rangeDays <= 14 || item.seconds > 0) {
+      col.createDiv("sx-trend-num").setText(rangeDays === 30 && item.seconds < 60 ? "" : labelStr);
+    } else {
+      col.createDiv("sx-trend-num").setText("");
+    }
+    const showLbl = rangeDays <= 14 || i === 0 || i === dailyTotals.length - 1 || i % 5 === 0;
+    col.createDiv("sx-trend-lbl").setText(showLbl ? item.date.slice(5) : "");
+  }
+
+  // 3. 各计时任务进度与快捷开关
+  const tasksCard = wrap.createDiv("sx-stats-card");
+  tasksCard.createDiv("sx-stats-card-title").setText("计时任务进度与快捷计时");
+  if (!timedTasks.length) {
+    tasksCard.createDiv("sx-empty sx-empty-compact").setText("暂无计时任务——新建或打开任意任务，设置每日计时目标或点击「开始计时」即可追踪。");
+  } else {
+    const listWrap = tasksCard.createDiv("sx-timer-task-list");
+    for (const item of timedTasks) {
+      const row = listWrap.createDiv("sx-timer-task-row" + (item.isRunning ? " is-running" : ""));
+      const left = row.createDiv("sx-timer-task-main");
+      const titleRow = left.createDiv("sx-timer-task-head");
+      titleRow.createSpan(`sx-dot c-${store.colorOf(item.listName)}`);
+      const titleBtn = titleRow.createSpan("sx-timer-task-name");
+      titleBtn.setText(item.title);
+      if (item.taskId) {
+        titleBtn.addClass("is-clickable");
+        const tid = item.taskId;
+        titleBtn.addEventListener("click", () => onOpenTask(tid));
+      }
+      if (item.targetMinutes && item.targetMinutes > 0) {
+        titleRow.createSpan("sx-timer-target-badge").setText(`每日 ${fmtTargetMinutes(item.targetMinutes)}`);
+      }
+
+      const metaRow = left.createDiv("sx-timer-task-meta");
+      const todayEl = metaRow.createSpan("sx-timer-task-today");
+      const todayText = item.isRunning ? fmtDuration(item.todaySec) : fmtMinutesHuman(item.todaySec);
+      const targetStr = item.targetMinutes ? ` / ${fmtTargetMinutes(item.targetMinutes)}` : "";
+      todayEl.setText(`今日 ${todayText}${targetStr}`);
+      if (item.isRunning) todayEl.dataset.timerLive = "active-task-today";
+      metaRow.createSpan("sx-timer-task-range").setText(`近${rangeDays}天 ${fmtMinutesHuman(item.rangeSec)} · ${item.activeDays}天`);
+
+      if (item.targetMinutes && item.targetMinutes > 0) {
+        const pct = Math.min(100, Math.round((item.todaySec / (item.targetMinutes * 60)) * 100));
+        const prog = left.createDiv("sx-timer-prog-track");
+        const fill = prog.createDiv("sx-timer-prog-fill" + (pct >= 100 ? " is-hit" : ""));
+        fill.style.width = `${pct}%`;
+      }
+
+      if (item.taskId) {
+        const tid = item.taskId;
+        const btn = row.createEl("button", {
+          cls: "sx-timer-ctrl-btn" + (item.isRunning ? " is-running" : ""),
+          text: item.isRunning ? "⏸ 暂停" : "▶ 计时",
+        });
+        btn.addEventListener("click", () => {
+          void store.toggleTimer(tid);
+        });
+      }
+    }
+  }
+
+  // 4. 每日计时明细记录（倒序）
+  const logCard = wrap.createDiv("sx-stats-card");
+  logCard.createDiv("sx-stats-card-title").setText("每日计时明细");
+  const activeDaysList = [...dailyTotals].reverse().filter((d) => d.seconds > 0);
+  if (!activeDaysList.length) {
+    logCard.createDiv("sx-empty sx-empty-compact").setText(`近 ${rangeDays} 天暂无计时记录`);
+  } else {
+    const logWrap = logCard.createDiv("sx-done-log");
+    for (const day of activeDaysList) {
+      const dObj = parseDate(day.date);
+      const dayBlock = logWrap.createDiv("sx-done-log-day");
+      const dayHead = dayBlock.createDiv("sx-timer-day-head");
+      dayHead.createSpan("sx-done-log-date").setText(`${day.date} ${dObj ? WEEKDAYS[dObj.getDay()] : ""}`);
+      dayHead.createSpan("sx-timer-day-sum").setText(`共 ${fmtMinutesHuman(day.seconds)}`);
+      const itemsBox = dayBlock.createDiv("sx-done-log-items");
+      for (const e of day.entries) {
+        const r = itemsBox.createDiv("sx-timer-log-row");
+        r.createSpan(`sx-dot c-${store.colorOf(e.listName)}`);
+        r.createSpan("sx-timer-log-title").setText(e.title);
+        const pct = day.seconds > 0 ? Math.max(6, Math.round((e.seconds / day.seconds) * 100)) : 0;
+        const miniBar = r.createDiv("sx-timer-log-bar");
+        miniBar.createDiv("sx-timer-log-bar-fill").style.width = `${pct}%`;
+        const durTxt = e.targetMinutes && e.targetMinutes > 0
+          ? `${fmtMinutesHuman(e.seconds)} / ${fmtTargetMinutes(e.targetMinutes)}`
+          : fmtMinutesHuman(e.seconds);
+        r.createSpan("sx-timer-log-dur").setText(durTxt);
       }
     }
   }

@@ -86,6 +86,7 @@ export interface ParsedInput {
   important: boolean;
   urgent: boolean;
   tags: string[];
+  targetMinutes: number | null;
 }
 
 const CN_NUM: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
@@ -106,6 +107,7 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
   let important = false;
   let urgent = false;
   const tags: string[] = [];
+  let targetMinutes: number | null = null;
 
   const t = parseDate(now) || new Date();
   const take = (re: RegExp, fn: (m: RegExpMatchArray) => boolean | void) => {
@@ -244,9 +246,19 @@ export function parseSmartInput(raw: string, now: string = today()): ParsedInput
   take(/(?:^|\s)紧急(?=\s|$)/, () => {
     urgent = true;
   });
+  take(/(?:^|\s)(?:⏱️?|计时)\s*(\d+(?:\.\d+)?)\s*(小时|h|hr|hrs|分钟|分|m|min|mins)?(?=\s|$)/i, (m) => {
+    const num = Number(m[1]);
+    if (!Number.isFinite(num) || num <= 0) return false;
+    const unit = (m[2] || "m").toLowerCase();
+    const mins = unit === "小时" || unit === "h" || unit === "hr" || unit === "hrs"
+      ? Math.round(num * 60)
+      : Math.round(num);
+    if (mins <= 0 || mins > 1440) return false;
+    targetMinutes = mins;
+  });
 
   const finalTitle = title.trim() || raw.trim();
-  return { title: finalTitle, due, time, repeat, important, urgent, tags };
+  return { title: finalTitle, due, time, repeat, important, urgent, tags, targetMinutes };
 }
 
 /** 根据重复规则计算下一次日期：从原日期按周期推进并钳制月末，若仍不晚于今天则推进到未来 */
@@ -301,4 +313,35 @@ export function humanRepeat(rule: string | null): string {
   if (!n && m[2] === "month") return "每月";
   if (!n && m[2] === "weekday") return "每个工作日";
   return `每${n}${unit[m[2]]}`;
+}
+
+/** 格式化秒数为计时器读数（如 25:14 或 1:05:12） */
+export function fmtDuration(totalSec: number): string {
+  const sec = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}:${pad(m)}:${pad(s)}`;
+  return `${pad(m)}:${pad(s)}`;
+}
+
+/** 格式化秒数为易读时长（如 0m、45m、1h 20m） */
+export function fmtMinutesHuman(totalSec: number): string {
+  const sec = Math.max(0, Math.floor(totalSec));
+  if (sec === 0) return "0m";
+  if (sec < 60) return `${sec}s`;
+  const totalMin = Math.round(sec / 60);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
+/** 格式化目标分钟数为简洁徽章（如 30m、1h、1.5h） */
+export function fmtTargetMinutes(mins: number | null | undefined): string {
+  if (!mins || mins <= 0) return "";
+  if (mins >= 60 && mins % 60 === 0) return `${mins / 60}h`;
+  if (mins >= 60 && mins % 30 === 0) return `${(mins / 60).toFixed(1)}h`;
+  return `${mins}m`;
 }

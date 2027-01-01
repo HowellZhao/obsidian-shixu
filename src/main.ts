@@ -24,6 +24,8 @@ export default class ShixuPlugin extends Plugin {
     this.settings.hideDoneByView = Object.assign({}, DEFAULT_SETTINGS.hideDoneByView, loaded.hideDoneByView || {});
     this.settings.listColors = Object.assign({}, loaded.listColors || {});
     this.settings.listIcons = Object.assign({}, loaded.listIcons || {});
+    this.settings.timerLogs = Object.assign({}, loaded.timerLogs || {});
+    this.settings.activeTimer = loaded.activeTimer || null;
 
     this.store = new TaskStore(this.app, () => this.settings);
     this.store.saveSettings = () => this.saveSettings();
@@ -41,6 +43,7 @@ export default class ShixuPlugin extends Plugin {
     this.addCommand({ id: "open-month", name: "打开我的一月", callback: () => void this.activate("month") });
     this.addCommand({ id: "open-schedule", name: "打开日程时间轴", callback: () => void this.activate("schedule") });
     this.addCommand({ id: "open-stats", name: "打开统计复盘", callback: () => void this.activate("stats") });
+    this.addCommand({ id: "open-timer", name: "打开计时统计", callback: () => void this.activate("timer") });
     this.addCommand({
       id: "quick-add",
       name: "快速新建事项",
@@ -153,7 +156,8 @@ class ShixuSettingTab extends PluginSettingTab {
           .addOption("undated", "待排期")
           .addOption("repeat", "重复")
           .addOption("memo", "备忘录")
-          .addOption("stats", "统计复盘");
+          .addOption("stats", "统计复盘")
+          .addOption("timer", "计时统计");
         d.setValue(this.plugin.settings.defaultSection || "day");
         d.onChange((v) => {
           this.plugin.settings.defaultSection = v;

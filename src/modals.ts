@@ -419,6 +419,86 @@ export class AddTaskModal extends Modal {
       value: this.opts.defaultTag ? `#${this.opts.defaultTag}` : "",
     });
 
+    // 4.5 任务计时（默认隐藏，点击底部左侧「Time Tracking」按钮后展开卡片）
+    let timerEnabled = false;
+    let targetMinutes: number | null = null;
+    const timerSec = this.contentEl.createDiv("sx-add-sec sx-timer-opt-box is-open sx-hidden");
+    const timerToggleRow = timerSec.createDiv("sx-timer-toggle-row");
+    timerToggleRow.createSpan("sx-timer-toggle-lbl").setText("Time Tracking");
+    const timerHint = timerToggleRow.createSpan("sx-timer-toggle-hint");
+    timerHint.setText("收起");
+
+    const timerConfigRow = timerSec.createDiv("sx-timer-config-row");
+    const timerCfgLbl = timerConfigRow.createSpan("sx-timer-cfg-lbl");
+    timerCfgLbl.setText("每日固定目标");
+    const timerCfgCtrl = timerConfigRow.createDiv("sx-timer-cfg-ctrl");
+    const timerPresets: { value: string; label: string; mins: number | null }[] = [
+      { value: "0", label: "不设目标", mins: null },
+      { value: "15", label: "15 分钟", mins: 15 },
+      { value: "30", label: "30 分钟", mins: 30 },
+      { value: "45", label: "45 分钟", mins: 45 },
+      { value: "60", label: "1 小时", mins: 60 },
+      { value: "90", label: "1.5 小时", mins: 90 },
+      { value: "120", label: "2 小时", mins: 120 },
+      { value: "180", label: "3 小时", mins: 180 },
+      { value: "custom", label: "自定义…", mins: null },
+    ];
+    const timerSel = timerCfgCtrl.createEl("select", { cls: "sx-timer-target-sel" });
+    for (const o of timerPresets) {
+      const opt = timerSel.createEl("option", { text: o.label });
+      opt.value = o.value;
+    }
+    const timerCustomWrap = timerCfgCtrl.createDiv("sx-timer-custom-wrap sx-hidden");
+    const timerCustom = timerCustomWrap.createEl("input", {
+      cls: "sx-timer-custom-inp",
+      type: "number",
+      placeholder: "60",
+    });
+    timerCustom.min = "1";
+    timerCustom.max = "1440";
+    timerCustomWrap.createSpan("sx-timer-custom-unit").setText("分");
+
+    let modalTimerTrigger: HTMLButtonElement | null = null;
+    const syncTimerUi = () => {
+      timerSec.toggleClass("sx-hidden", !timerEnabled);
+      if (modalTimerTrigger) modalTimerTrigger.toggleClass("is-on", timerEnabled);
+      const isLongTerm = !!rep.value || (!!curStartDate && !!curDate && curStartDate < curDate);
+      timerCfgLbl.setText(isLongTerm ? "每日固定目标" : "每日目标");
+    };
+    const toggleModalTimer = () => {
+      timerEnabled = !timerEnabled;
+      const isLongTerm = !!rep.value || (!!curStartDate && !!curDate && curStartDate < curDate);
+      if (timerEnabled && targetMinutes === null && isLongTerm) {
+        targetMinutes = 60;
+        timerSel.value = "60";
+      }
+      if (!timerEnabled) {
+        targetMinutes = null;
+        timerSel.value = "0";
+        timerCustomWrap.addClass("sx-hidden");
+      }
+      syncTimerUi();
+    };
+    timerToggleRow.addEventListener("click", toggleModalTimer);
+    timerSel.addEventListener("change", () => {
+      if (timerSel.value === "custom") {
+        timerCustomWrap.removeClass("sx-hidden");
+        timerCustom.focus();
+        const n = Number(timerCustom.value);
+        targetMinutes = Number.isFinite(n) && n > 0 ? Math.min(1440, Math.round(n)) : null;
+      } else {
+        timerCustomWrap.addClass("sx-hidden");
+        const n = Number(timerSel.value);
+        targetMinutes = n > 0 ? n : null;
+      }
+    });
+    timerCustom.addEventListener("input", () => {
+      const n = Number(timerCustom.value);
+      targetMinutes = Number.isFinite(n) && n > 0 ? Math.min(1440, Math.round(n)) : null;
+    });
+    rep.addEventListener("change", syncTimerUi);
+    syncTimerUi();
+
     const submit = async (markDone = false) => {
       const v = input.value.trim();
       if (!v) {
@@ -451,6 +531,8 @@ export class AddTaskModal extends Modal {
         note: noteLines.length ? noteLines : undefined,
         status: markDone ? "x" : " ",
         completedAt: markDone ? (finalDue || today()) : null,
+        timerEnabled,
+        targetMinutes: timerEnabled ? targetMinutes : null,
       });
       new Notice(markDone ? `已补录完成事项到「${listName}」` : `已添加到「${listName}」`);
       this.close();
@@ -475,6 +557,12 @@ export class AddTaskModal extends Modal {
     });
 
     const btns = this.contentEl.createDiv("sx-modal-btns sx-add-btns");
+    modalTimerTrigger = btns.createEl("button", {
+      cls: "sx-detail-timer-trigger sx-modal-timer-trigger",
+      text: "Time Tracking",
+      title: "开启或关闭任务计时",
+    });
+    modalTimerTrigger.addEventListener("click", toggleModalTimer);
     btns.createEl("button", { cls: "sx-btn", text: "取消" }).addEventListener("click", () => this.close());
     btns.createEl("button", { cls: "sx-btn sx-btn-done-add", text: "✓ 创建并完成" }).addEventListener("click", () => void submit(true));
     btns.createEl("button", { cls: "sx-btn-primary", text: "创建事项" }).addEventListener("click", () => void submit(false));
